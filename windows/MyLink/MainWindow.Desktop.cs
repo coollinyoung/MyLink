@@ -578,7 +578,7 @@ public partial class MainWindow
         current.LastRelay = Environment.TickCount64;
         if (data is [DesktopLan.Lease])
         {
-            if (current.Viewer && current.Stage == ServiceStage.Transitioning)
+            if (current.Viewer && current.Stage is ServiceStage.PreLoginConsole or ServiceStage.Transitioning)
                 current.Activity = Environment.TickCount64;
             return;
         }
@@ -591,7 +591,10 @@ public partial class MainWindow
             current.Window.SetServiceStage(nextStage);
             if (prevStage != ServiceStage.NormalDesktop && nextStage == ServiceStage.NormalDesktop)
             {
+                // Clean 1-to-1 frame sync after atomic swap from ConsoleAgent to NormalDesktop.
+                current.Requested.Clear();
                 current.CaptureOptions = current.VideoOptions = current.StreamOptions = false;
+                current.Diagnostics = current.KeyboardOptions = false;
                 current.PolicyOffered = current.PeerPolicy = false;
                 current.SoundOffered = current.SoundReady = false;
                 current.BatchOffered = current.BatchReady = false;
@@ -605,7 +608,7 @@ public partial class MainWindow
                 current.SizeOffered = current.SizeReady = false;
                 current.LanAttempt = 0;
                 current.RetryAt = Environment.TickCount64 + 300;
-                if (current.Requested.Count == 0) RequestFrame(current);
+                RequestFrame(current);
             }
             return;
         }
@@ -1014,18 +1017,18 @@ public partial class MainWindow
         current.Requested.Enqueue(Environment.TickCount64);
         // A 0.2.2 host accepts this as a normal frame request and never
         // receives new control messages it would mistake for input.
-        if (current.Modern && !current.CaptureOptions)
+        if (current.Modern && !current.CaptureOptions && current.Stage == ServiceStage.NormalDesktop)
         {
             current.CaptureOptions = true;
             _ = SendInputPacket(current, DesktopInput.CaptureOptions.Encode());
         }
-        else if (!current.VideoOptions && current.Window.ActiveMode != null)
+        else if (!current.VideoOptions && current.Window.ActiveMode != null && current.Stage == ServiceStage.NormalDesktop)
         {
             // v0.2.3 treats this as a normal frame. Only show the button after a reply.
             current.VideoOptions = true;
             _ = SendInputPacket(current, DesktopInput.VideoOptions.Encode());
         }
-        else if (current.Modern && !current.StreamOptions)
+        else if (current.Modern && !current.StreamOptions && current.Stage == ServiceStage.NormalDesktop)
         {
             current.StreamOptions = true;
             _ = SendInputPacket(current, DesktopInput.StreamOptions.Encode());
@@ -1060,43 +1063,51 @@ public partial class MainWindow
             current.BatchOffered = true;
             _ = SendInputPacket(current, PasteWire.BatchProbe.Encode());
         }
-        else if (!current.ViewOnly && current.Modern && !current.ListOffered && !current.ListReady && current.Window.HasFrame)
+        else if (!current.ViewOnly && current.Modern && !current.ListOffered && !current.ListReady && current.Window.HasFrame &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.ListOffered = true;
             _ = SendInputPacket(current, PasteWire.ListProbe.Encode());
         }
-        else if (!current.ViewOnly && current.Modern && !current.PlaceOffered && !current.PlaceReady && current.Window.HasFrame)
+        else if (!current.ViewOnly && current.Modern && !current.PlaceOffered && !current.PlaceReady && current.Window.HasFrame &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.PlaceOffered = true;
             _ = SendInputPacket(current, PasteWire.PlaceProbe.Encode());
         }
-        else if (!current.ViewOnly && current.Modern && !current.PasteOffered && !current.PasteReady && current.Window.HasFrame)
+        else if (!current.ViewOnly && current.Modern && !current.PasteOffered && !current.PasteReady && current.Window.HasFrame &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.PasteOffered = true;
             _ = SendInputPacket(current, PasteWire.Probe.Encode());
         }
-        else if (current.PasteReady && !current.CopyOffered && !current.CopyReady && !current.ViewOnly)
+        else if (current.PasteReady && !current.CopyOffered && !current.CopyReady && !current.ViewOnly &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.CopyOffered = true;
             _ = SendInputPacket(current, PasteWire.CopyProbe.Encode());
         }
-        else if (current.CopyReady && !current.TreeOffered && !current.PlaceReady && !current.ViewOnly)
+        else if (current.CopyReady && !current.TreeOffered && !current.PlaceReady && !current.ViewOnly &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.TreeOffered = true;
             _ = SendInputPacket(current, PasteWire.TreeProbe.Encode());
         }
-        else if (!current.Direct && current.Pipeline && !current.RelayOffered)
+        else if (!current.Direct && current.Pipeline && !current.RelayOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             // A previous host interprets this as an ordinary JPEG request.
             current.RelayOffered = true;
             _ = SendPacket(current, DesktopInput.RelayOptions.Encode());
         }
-        else if (current.Modern && !current.SettingsOffered)
+        else if (current.Modern && !current.SettingsOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.SettingsOffered = true;
             _ = SendInputPacket(current, VideoSettings.Probe.Encode());
         }
-        else if (current.SettingsReady && !current.SizeOffered)
+        else if (current.SettingsReady && !current.SizeOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.SizeOffered = true;
             _ = SendInputPacket(current, VideoSettings.SizeProbe.Encode());

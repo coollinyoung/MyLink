@@ -88,6 +88,11 @@ public partial class MainWindow
 
     private void OnServiceCallBegan(BridgeCallBegin begin)
     {
+        if (call is { ServiceBridge: true } existing && existing.Id == begin.Id)
+        {
+            _ = serviceBridge?.SendCallReadyAsync();
+            return;
+        }
         if (call != null) EndDesktop(notify: false);
         if (!Policy.Screen)
         {
@@ -103,6 +108,7 @@ public partial class MainWindow
                 password: begin.PasswordAccess,
                 serviceBridge: true);
             current.Modern = begin.FromPreLogin;
+            current.Pipeline = begin.FromPreLogin;
             RefreshSharing();
             ReadyDesktop(current, 30);
             AssistInfo.Text = $"{peer.Name}  ·  服務模式無人值守連線中。";
@@ -111,7 +117,10 @@ public partial class MainWindow
         catch
         {
             EndDesktop(notify: false);
-            _ = serviceBridge?.SendCallEndAsync(begin.Id, "無法建立使用者桌面工作階段");
+            // If handing off from an active pre-login ConsoleAgent, do NOT terminate the session;
+            // let the service keep ConsoleAgent streaming and retry handoff once the desktop settles.
+            if (!begin.FromPreLogin)
+                _ = serviceBridge?.SendCallEndAsync(begin.Id, "無法建立使用者桌面工作階段");
         }
     }
 

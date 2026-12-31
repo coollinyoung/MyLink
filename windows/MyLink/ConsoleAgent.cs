@@ -262,7 +262,17 @@ internal static class ConsoleAgent
             var sb = new StringBuilder(128);
             if (GetUserObjectInformationW(desk, 2 /* UOI_NAME */, sb, sb.Capacity * 2, out _))
                 desktopName = sb.ToString();
-            return SetThreadDesktop(desk);
+            if (SetThreadDesktop(desk)) return true;
+            // If already attached to this exact desktop, a transient ERROR_BUSY should not drop the frame.
+            nint currentDesk = GetThreadDesktop(GetCurrentThreadId());
+            if (currentDesk != 0 && !string.IsNullOrEmpty(desktopName))
+            {
+                var cur = new StringBuilder(128);
+                if (GetUserObjectInformationW(currentDesk, 2, cur, cur.Capacity * 2, out _) &&
+                    string.Equals(cur.ToString(), desktopName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
         finally { CloseDesktop(desk); }
     }
@@ -413,6 +423,10 @@ internal static class ConsoleAgent
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nint GetThreadDesktop(uint threadId);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll", SetLastError = true)]

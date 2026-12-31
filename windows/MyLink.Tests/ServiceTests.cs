@@ -469,7 +469,21 @@ internal static partial class Program
 
                 Console.WriteLine("PASS T02/T04 simulated: Pre-Login frame stream, restricted capabilities, SendSAS, and keyboard input");
 
-                // T03: Simulate Windows authentication succeeding for OwnerSid -> launch Host B UI on same pipe -> seamless handoff!
+                // T03 (Server 2025 fresh-boot scenario): Windows authenticates & unlocks BEFORE Host B UI is running!
+                // ConsoleAgent MUST stay alive & streaming while launchUserUi starts Host B UI, then hand off atomically.
+                long framesAtUnlock = desktopWin.FramesPresented;
+                activeAgent!.LastDesktop = "Default";
+                consoleState = new ConsoleSessionInfo(1, HasConsole: true, IsLoggedIn: true, IsLocked: false, UserSid: ownerSid);
+                engine.OnSessionChange(5 /* WTS_SESSION_LOGON */, 1);
+                engine.OnSessionChange(8 /* WTS_SESSION_UNLOCK */, 1);
+
+                // Verify service tried to launch user UI while keeping ConsoleAgent streaming live frames without disconnecting!
+                await Until(() => userUiLaunched, "Service did not invoke launchUserUi after logon", 160);
+                await Until(() => desktopWin.FramesPresented > framesAtUnlock, "ConsoleAgent stopped streaming while waiting for Host UI", 160);
+                Expect(!activeAgent.Disposed, "ConsoleAgent was disposed prematurely before Host UI attached!");
+                Expect(ReferenceEquals(viewer.RemoteWindow, desktopWin), "Viewer disconnected while waiting for Host UI!");
+
+                // Now start Host B UI (simulating delayed Server 2025 logon startup) on the same pipe -> atomic handoff!
                 var hostSurface = new FakeSurface();
                 hostUi = new MainWindow(new ProfileStore(Path.Combine(dir, "host.profile")),
                     _ => throw new InvalidOperationException())
@@ -484,15 +498,10 @@ internal static partial class Program
                     ServicePipeOverride = testPipe,
                     LocalNetworks = () => []
                 };
+                long framesBeforeHandoff = desktopWin.FramesPresented;
                 hostUi.Show();
                 await hostUi.Start(quickStart: true);
                 await Until(() => hostUi.ServiceBridgeConnected, "Host UI did not connect to Service IPC pipe", 200);
-
-                long framesBeforeHandoff = desktopWin.FramesPresented;
-                // Transition console to unlocked Owner session!
-                activeAgent!.LastDesktop = "Default";
-                consoleState = new ConsoleSessionInfo(1, HasConsole: true, IsLoggedIn: true, IsLocked: false, UserSid: ownerSid);
-                engine.OnSessionChange(8 /* WTS_SESSION_UNLOCK */, 1);
 
                 try
                 {
@@ -506,7 +515,8 @@ internal static partial class Program
                 Expect(desktopWin.SendSasButton.Visibility == Visibility.Collapsed, "SendSAS button did not hide after login");
                 Expect(activeAgent.Disposed, "Pre-login ConsoleAgent was not disposed after handoff");
                 Expect(hostUi.HostControlsAvailable, "Host sharing controls / tray indicator missing after handoff");
-                await Until(() => desktopWin.FramesPresented > framesBeforeHandoff, "Host user-session surface did not deliver normal desktop frames", 200);
+                await Until(() => desktopWin.FramesPresented >= framesBeforeHandoff + 3, "Host user-session surface did not deliver sustained normal desktop frames", 200);
+                Expect(ReferenceEquals(viewer.RemoteWindow, desktopWin), "Viewer disconnected shortly after NormalDesktop handoff!");
 
                 Console.WriteLine("PASS T03 simulated: Seamless Pre-Login -> NormalDesktop handoff in same window (userUiLaunched=" + userUiLaunched + ")");
 

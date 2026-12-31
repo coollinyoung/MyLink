@@ -304,9 +304,14 @@ internal sealed class ServiceHostEngine : IDisposable
         internal long LastInputAt = Environment.TickCount64;
         internal long StartedAt = Environment.TickCount64;
         internal long LastCaptureAt;
+        internal long LastLeaseAt;
         internal uint TargetConsoleSession = 0xFFFFFFFF;
         internal TaskCompletionSource<bool>? BridgeReady;
         internal bool SendingFrame;
+        internal bool HandoffStarted;
+        internal bool FromPreLoginHandoff;
+        internal NamedPipeServerStream? AttachedPipe;
+        internal readonly SemaphoreSlim PumpGate = new(1);
 
         public void Dispose()
         {
@@ -314,6 +319,7 @@ internal sealed class ServiceHostEngine : IDisposable
             Agent?.Dispose();
             Agent = null;
             AgentLock.Dispose();
+            PumpGate.Dispose();
             Cipher.Dispose();
             Lifetime.Dispose();
         }
@@ -624,8 +630,8 @@ internal sealed class ServiceHostEngine : IDisposable
                 break;
 
             case IpcKind.CallReady:
-                if (activeCall is { Stage: ServiceStage.Transitioning } transitioning)
-                    transitioning.BridgeReady?.TrySetResult(true);
+                if (activeCall is { } readyCall && (readyCall.Stage == ServiceStage.Transitioning || readyCall.HandoffStarted))
+                    readyCall.BridgeReady?.TrySetResult(true);
                 break;
 
             case IpcKind.CallPacket:
@@ -745,12 +751,24 @@ internal sealed class ServiceHostEngine : IDisposable
                             await EndActiveCallAsync("登入前畫面逾時", notifyHub: true).ConfigureAwait(false);
                             continue;
                         }
+                        // Keep Viewer's 10s Activity clock alive during slow Windows logon / display transitions.
+                        long now = Environment.TickCount64;
+                        if (active.Modern && now - active.LastCaptureAt > 1500 && now - active.LastLeaseAt > 1200)
+                        {
+                            active.LastLeaseAt = now;
+                            await SendCallPacketAsync(active, [DesktopLan.Lease]).ConfigureAwait(false);
+                        }
                         await EvaluatePreLoginTransitionAsync().ConfigureAwait(false);
                     }
                     else if (active.Stage == ServiceStage.Transitioning)
                     {
-                        // Keep A's 10s Activity clock alive while user desktop starts.
-                        await SendCallPacketAsync(active, [DesktopLan.Lease]).ConfigureAwait(false);
+                        // Keep A's 10s Activity clock alive while user desktop starts (only after Hello).
+                        long now = Environment.TickCount64;
+                        if (active.Modern && now - active.LastLeaseAt > 1200)
+                        {
+                            active.LastLeaseAt = now;
+                            await SendCallPacketAsync(active, [DesktopLan.Lease]).ConfigureAwait(false);
+                        }
                     }
                 }
             }
@@ -1105,22 +1123,33 @@ internal sealed class ServiceHostEngine : IDisposable
                 if (console.HasConsole && (session.Agent == null || session.Agent.SessionId != console.SessionId))
                     await EnsureConsoleAgentAsync(session, console.SessionId).ConfigureAwait(false);
 
-                byte[] frame = session.Agent != null
-                    ? await session.Agent.CaptureFrameAsync(false, session.Lifetime.Token).ConfigureAwait(false)
-                    : [];
-
-                if (activeCall != session || session.Stage != ServiceStage.PreLoginConsole) return;
-                if (session.Agent != null && !string.IsNullOrEmpty(session.Agent.LastDesktop))
-                    lastConsoleDesktop = session.Agent.LastDesktop;
-
-                if (frame.Length == 0)
+                await session.PumpGate.WaitAsync(session.Lifetime.Token).ConfigureAwait(false);
+                try
                 {
-                    await Task.Delay(120, session.Lifetime.Token).ConfigureAwait(false);
-                    continue;
+                    if (activeCall != session || session.Stage != ServiceStage.PreLoginConsole) return;
+                    byte[] frame = session.Agent != null
+                        ? await session.Agent.CaptureFrameAsync(false, session.Lifetime.Token).ConfigureAwait(false)
+                        : [];
+
+                    if (activeCall != session || session.Stage != ServiceStage.PreLoginConsole) return;
+                    if (session.Agent != null && !string.IsNullOrEmpty(session.Agent.LastDesktop))
+                        lastConsoleDesktop = session.Agent.LastDesktop;
+
+                    if (frame.Length == 0)
+                    {
+                        // Brief pause outside PumpGate handled after release
+                    }
+                    else
+                    {
+                        session.LastCaptureAt = Environment.TickCount64;
+                        session.PendingFrameCredits--;
+                        await SendCallPacketAsync(session, frame).ConfigureAwait(false);
+                        continue;
+                    }
                 }
-                session.LastCaptureAt = Environment.TickCount64;
-                session.PendingFrameCredits--;
-                await SendCallPacketAsync(session, frame).ConfigureAwait(false);
+                finally { session.PumpGate.Release(); }
+
+                await Task.Delay(120, session.Lifetime.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) { }
@@ -1155,83 +1184,178 @@ internal sealed class ServiceHostEngine : IDisposable
             return;
         }
 
-        await HandoffToNormalDesktopAsync(session, console.SessionId, fromPreLogin: true).ConfigureAwait(false);
+        // Start background handoff once while keeping ConsoleAgent streaming live video & input
+        // so Windows Server 2025 logon/shell initialization NEVER freezes or drops the viewer!
+        bool shouldStart = false;
+        lock (stateGate)
+        {
+            if (activeCall == session && session.Stage == ServiceStage.PreLoginConsole && !session.HandoffStarted)
+            {
+                session.HandoffStarted = true;
+                session.FromPreLoginHandoff = true;
+                session.TargetConsoleSession = console.SessionId;
+                session.BridgeReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.AttachedPipe = null;
+                shouldStart = true;
+            }
+        }
+        if (shouldStart)
+            _ = HandoffToNormalDesktopAsync(session, console.SessionId, fromPreLogin: true);
     }
 
     private async Task HandoffToNormalDesktopAsync(ActiveSession session, uint consoleSessionId, bool fromPreLogin)
     {
-        lock (stateGate)
+        if (!fromPreLogin)
         {
-            if (activeCall != session || session.Stage == ServiceStage.NormalDesktop) return;
-            if (fromPreLogin && session.Stage != ServiceStage.PreLoginConsole) return;
-            session.Stage = ServiceStage.Transitioning;
-            session.TargetConsoleSession = consoleSessionId;
-            session.BridgeReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (stateGate)
+            {
+                if (activeCall != session || session.Stage == ServiceStage.NormalDesktop) return;
+                session.Stage = ServiceStage.Transitioning;
+                session.HandoffStarted = true;
+                session.FromPreLoginHandoff = false;
+                session.TargetConsoleSession = consoleSessionId;
+                session.BridgeReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.AttachedPipe = null;
+            }
         }
 
-        if (fromPreLogin)
-        {
-            await SendCallPacketAsync(session, [DesktopLan.StageStatus, (byte)ServiceStage.Transitioning]).ConfigureAwait(false);
-        }
+        RecordEvent($"handoff_start fromPreLogin={fromPreLogin} sid={consoleSessionId}");
+        long lastLaunchAt = 0;
+        long deadline = Environment.TickCount64 + (fromPreLogin ? 60_000 : 30_000);
 
-        // Release pre-login ConsoleAgent cleanly before handing over to user session.
-        session.Agent?.Dispose();
-        session.Agent = null;
-        await PushStatusToUiAsync().ConfigureAwait(false);
-
-        // If owner's MyLink.exe is not yet connected in the unlocked console session, launch it!
-        bool launched = false;
-        long deadline = Environment.TickCount64 + 15_000;
-        while (activeCall == session && session.Stage == ServiceStage.Transitioning && Environment.TickCount64 < deadline)
+        while (activeCall == session && session.Stage != ServiceStage.NormalDesktop && Environment.TickCount64 < deadline)
         {
+            // Re-check console state during pre-login background handoff.
+            if (fromPreLogin)
+            {
+                var console = queryConsole();
+                if (!console.HasConsole || !console.IsLoggedIn || console.IsLocked)
+                {
+                    // User locked screen again before handoff completed; keep PreLoginConsole running cleanly.
+                    lock (stateGate)
+                    {
+                        if (activeCall == session && session.Stage == ServiceStage.PreLoginConsole)
+                        {
+                            session.HandoffStarted = false;
+                            session.AttachedPipe = null;
+                        }
+                    }
+                    RecordEvent("handoff_paused console locked again");
+                    return;
+                }
+                if (!ServiceAuthorization.IsAuthorizedOwnerSession(config, console.UserSid))
+                {
+                    await EndActiveCallAsync("非授權使用者登入實體主控台，已停止分享", notifyHub: true).ConfigureAwait(false);
+                    return;
+                }
+                if (console.SessionId != consoleSessionId)
+                {
+                    consoleSessionId = console.SessionId;
+                    lock (stateGate) { session.TargetConsoleSession = consoleSessionId; session.AttachedPipe = null; }
+                }
+            }
+
             if (await TryAttachActiveCallToUiAsync().ConfigureAwait(false))
             {
                 try
                 {
                     using var wait = CancellationTokenSource.CreateLinkedTokenSource(session.Lifetime.Token);
-                    wait.CancelAfter(6000);
+                    wait.CancelAfter(5000);
                     if (await session.BridgeReady!.Task.WaitAsync(wait.Token).ConfigureAwait(false))
                     {
                         if (activeCall != session) return;
-                        session.Stage = ServiceStage.NormalDesktop;
-                        await PushStatusToUiAsync().ConfigureAwait(false);
 
-                        // Notify viewer that NormalDesktop is now active; viewer will immediately
-                        // re-probe PolicyProbe, Sound, Clipboard, VideoSettings, and LAN direct!
-                        await SendCallPacketAsync(session, [DesktopLan.StageStatus, (byte)ServiceStage.NormalDesktop]).ConfigureAwait(false);
-
-                        // Flush any held frame requests to owner's MainWindow so first normal frame renders immediately.
-                        if (uiPipe is { IsConnected: true } pipe && uiWriteLock is { } wl)
+                        if (fromPreLogin)
                         {
-                            while (session.HeldFrames.Count > 0)
+                            // Atomic RustDesk-style swap: stop ConsoleAgent cleanly AFTER MainWindow is 100% ready!
+                            await session.PumpGate.WaitAsync(session.Lifetime.Token).ConfigureAwait(false);
+                            try
                             {
-                                var held = session.HeldFrames.Dequeue();
-                                await ServiceIpc.WriteAsync(pipe, IpcKind.CallPacket, held, wl, session.Lifetime.Token).ConfigureAwait(false);
+                                if (activeCall != session) return;
+                                session.Stage = ServiceStage.NormalDesktop;
+                                session.Agent?.Dispose();
+                                session.Agent = null;
+                                session.HeldFrames.Clear();
+                                session.PendingFrameCredits = 0;
+                                // Send StageStatus(NormalDesktop) strictly after the last ConsoleAgent frame.
+                                // Viewer clears its pre-login request queue and sends 1 fresh frame request.
+                                await SendCallPacketAsync(session, [DesktopLan.StageStatus, (byte)ServiceStage.NormalDesktop]).ConfigureAwait(false);
                             }
-                            while (session.PendingFrameCredits > 0)
-                            {
-                                session.PendingFrameCredits--;
-                                await ServiceIpc.WriteAsync(pipe, IpcKind.CallPacket, DesktopInput.Next, wl, session.Lifetime.Token).ConfigureAwait(false);
-                            }
+                            finally { session.PumpGate.Release(); }
+                            RecordEvent("handoff_complete fromPreLogin=true");
+                            await PushStatusToUiAsync().ConfigureAwait(false);
+                            return;
                         }
-                        return;
+                        else
+                        {
+                            session.Stage = ServiceStage.NormalDesktop;
+                            RecordEvent("handoff_complete fromPreLogin=false");
+                            await PushStatusToUiAsync().ConfigureAwait(false);
+                            // Flush at most 1 held frame (typically DesktopInput.Negotiate) so MainWindow's
+                            // initial credit limit (=1) is never overflowed.
+                            if (uiPipe is { IsConnected: true } pipe && uiWriteLock is { } wl)
+                            {
+                                if (session.HeldFrames.Count > 0)
+                                {
+                                    var first = session.HeldFrames.Dequeue();
+                                    session.HeldFrames.Clear();
+                                    await ServiceIpc.WriteAsync(pipe, IpcKind.CallPacket, first, wl, session.Lifetime.Token).ConfigureAwait(false);
+                                }
+                                else if (session.PendingFrameCredits > 0)
+                                {
+                                    session.PendingFrameCredits = 0;
+                                    await ServiceIpc.WriteAsync(pipe, IpcKind.CallPacket, DesktopInput.Next, wl, session.Lifetime.Token).ConfigureAwait(false);
+                                }
+                            }
+                            return;
+                        }
                     }
+                }
+                catch (OperationCanceledException) when (!session.Lifetime.IsCancellationRequested)
+                {
+                    // MainWindow didn't reply CallReady within 5s (e.g. display still settling); retry attach.
+                    lock (stateGate)
+                    {
+                        session.AttachedPipe = null;
+                        session.BridgeReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    }
+                    RecordEvent("handoff_retry callReady timeout");
                 }
                 catch { break; }
             }
 
-            if (!launched)
+            long now = Environment.TickCount64;
+            if (now - lastLaunchAt >= 3500)
             {
-                launched = true;
-                string exe = File.Exists(config.InstallExe) ? config.InstallExe : ServiceManager.InstalledServiceExe;
-                launchUserUi(consoleSessionId, exe, "--service-ui");
+                lastLaunchAt = now;
+                string exe = File.Exists(ServiceManager.InstalledServiceExe)
+                    ? ServiceManager.InstalledServiceExe
+                    : config.InstallExe;
+                bool ok = launchUserUi(consoleSessionId, exe, "--service-ui");
+                RecordEvent($"handoff_launch_ui sid={consoleSessionId} ok={ok}");
             }
-            await Task.Delay(350, session.Lifetime.Token).ConfigureAwait(false);
+            try { await Task.Delay(350, session.Lifetime.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
         }
 
-        // Fail closed if user-session desktop host did not attach in time.
         if (activeCall == session && session.Stage != ServiceStage.NormalDesktop)
-            await EndActiveCallAsync("無法銜接使用者桌面工作階段，已安全結束連線", notifyHub: true).ConfigureAwait(false);
+        {
+            if (fromPreLogin)
+            {
+                // Keep ConsoleAgent alive in restricted pre-login mode rather than dropping a verified owner;
+                // allow watchdog to retry handoff cleanly on subsequent checks.
+                lock (stateGate)
+                {
+                    session.HandoffStarted = false;
+                    session.AttachedPipe = null;
+                }
+                RecordEvent("handoff_deferred will retry while ConsoleAgent stays active");
+            }
+            else
+            {
+                await EndActiveCallAsync("無法銜接使用者桌面工作階段，已安全結束連線", notifyHub: true).ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task<bool> TryAttachActiveCallToUiAsync()
@@ -1240,28 +1364,42 @@ internal sealed class ServiceHostEngine : IDisposable
         NamedPipeServerStream? pipe;
         SemaphoreSlim? wl;
         uint sessionOfUi;
+        bool alreadySent;
+        bool fromPreLogin;
         lock (stateGate)
         {
             session = activeCall;
             pipe = uiPipe;
             wl = uiWriteLock;
             sessionOfUi = uiSessionId;
+            if (session == null || pipe is not { IsConnected: true } || wl == null)
+                return false;
+            bool waitingForAttach = session.Stage == ServiceStage.Transitioning ||
+                (session.Stage == ServiceStage.PreLoginConsole && session.HandoffStarted);
+            if (!waitingForAttach) return false;
+            if (verifyClientSid && session.TargetConsoleSession != 0xFFFFFFFF && sessionOfUi != session.TargetConsoleSession)
+                return false;
+            alreadySent = ReferenceEquals(session.AttachedPipe, pipe);
+            fromPreLogin = session.FromPreLoginHandoff;
+            if (!alreadySent) session.AttachedPipe = pipe;
         }
-        if (session == null || session.Stage != ServiceStage.Transitioning || pipe is not { IsConnected: true } || wl == null)
-            return false;
-        if (verifyClientSid && session.TargetConsoleSession != 0xFFFFFFFF && sessionOfUi != session.TargetConsoleSession)
-            return false;
+        if (alreadySent) return true;
 
         try
         {
             var begin = new BridgeCallBegin(
                 session.Id, session.Peer, PasswordAccess: true, ViewOnly: !config.Policy.Input,
-                FromPreLogin: session.Modern, PolicyFlags: config.Policy.Flags,
-                PendingFrames: session.PendingFrameCredits + session.HeldFrames.Count);
+                FromPreLogin: fromPreLogin, PolicyFlags: config.Policy.Flags,
+                PendingFrames: 0);
+            RecordEvent($"handoff_attach_sent sid={sessionOfUi} fromPreLogin={fromPreLogin}");
             await ServiceIpc.WriteJsonAsync(pipe, IpcKind.CallBegin, begin, wl, session.Lifetime.Token).ConfigureAwait(false);
             return true;
         }
-        catch { return false; }
+        catch
+        {
+            lock (stateGate) { if (ReferenceEquals(session.AttachedPipe, pipe)) session.AttachedPipe = null; }
+            return false;
+        }
     }
 
     private async Task SendCallPacketAsync(ActiveSession session, byte[] payload)
