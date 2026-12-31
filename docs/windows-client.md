@@ -374,7 +374,7 @@ Windows 版讓自己的電腦共用一份裝置清單。只需在其中一台電
 
 ## 安裝 MyLink Personal
 
-1. 開啟 `MyLink-Setup-0.2.47-win-x64.exe`，安裝位置為目前使用者的 `%LOCALAPPDATA%\Programs\MyLink Personal`。本版尚未加上發行者數位簽章，請依機構規定核對來源。
+1. 開啟 `MyLink-Setup-0.2.49-win-x64.exe`，安裝位置為 `C:\Program Files\MyLink`，並自動註冊 `MyLinkService` 系統服務（安裝過程會請求一次系統管理員權限）。本版尚未加上發行者數位簽章，請依機構規定核對來源。
 2. 按「安裝」，完成後開啟 MyLink。安裝時無須選擇元件。
 3. 程式會先讀取本機設定。已有設定會沿用原服務，暫時離線也不會要求重新部署。未設定時會開啟含 ID 連線的首頁。按「管理模式」後可選擇以下操作。
 

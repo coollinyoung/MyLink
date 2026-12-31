@@ -1,5 +1,7 @@
 # MyLink Personal ｜ ID 連線、IP 直連與管理模式
 
+**v0.2.49 系統目錄安裝與無縫升級**　程式安裝路徑統一改為 `C:\Program Files\MyLink`，並於安裝時自動部署與維護 MyLink 系統服務（`MyLinkService`）；從 v0.2.48 透過「檢查更新」升級時會自動遷移桌面／啟動捷徑與服務設定並清理舊目錄。
+
 **v0.2.48 Windows 登入前無人值守服務與管理卡快捷連入**　安裝時自動部署 MyLink 系統服務（`MyLinkService`），重開機停在 Windows 鎖定／登入畫面即可由已信任 ID 搭配無人值守密碼連入，提供原生登入互動與「傳送 Ctrl+Alt+Del（SAS）」，驗證解鎖後於同一視窗無縫銜接一般桌面。於主控端記憶一次無人值守密碼後，即可在「我的裝置」管理介面直接雙擊離線卡片連入。
 
 **v0.2.47 Windows 啟動設定**　在右上角齒輪可獨立開關「登入 Windows 時自動啟動」與「啟動時縮小至通知區」。兩項預設關閉，只套用到目前帳戶。按通知區圖示或再開一次 MyLink 即可還原。[查看操作圖解](docs/windows-client.md#windows-啟動設定)
@@ -88,9 +90,9 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 
 ## 已發佈的版本
 
-**[下載 Windows x64 安裝程式 v0.2.48](https://github.com/coollinyoung/MyLink/releases/download/v0.2.48/MyLink-Setup-0.2.48-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.48)
+**[下載 Windows x64 安裝程式 v0.2.49](https://github.com/coollinyoung/MyLink/releases/download/v0.2.49/MyLink-Setup-0.2.49-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.49)
 
-開啟 `MyLink-Setup-0.2.47-win-x64.exe`，按「安裝」，完成後開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
+開啟 `MyLink-Setup-0.2.49-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），完成後開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
 
 已安裝 v0.1.5 以上版本，可在每台電腦按「檢查更新」取得已發佈的版本。要使用閒置設定，部署者需先[更新原 Worker](docs/personal-setup.md#更新已啟用的舊版服務)至 v0.2.21，已更新的服務無須重複操作。已授權的電腦保留原登入，兩端都升級後可直接雙擊另一台的圖示。裝置加入時完成驗證，連線時不用再收信或輸入配對碼。
 

@@ -6,14 +6,16 @@ Unicode true
 !include "Win\COM.nsh"
 
 !define APP "MyLink Personal"
-!define LOCATION "$LOCALAPPDATA\Programs\MyLink Personal"
+!define LOCATION "$PROGRAMFILES64\MyLink"
+!define LEGACY_LOCATION "$LOCALAPPDATA\Programs\MyLink Personal"
+!define LEGACY_SERVICE_DIR "$PROGRAMFILES64\MyLink Personal"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyLinkPersonal"
 !define MUI_ICON "..\windows\MyLink\MyLink.ico"
 !define MUI_UNICON "..\windows\MyLink\MyLink.ico"
 Name "${APP}"
 OutFile "${OUTFILE}"
 InstallDir "${LOCATION}"
-RequestExecutionLevel user
+RequestExecutionLevel admin
 SetCompressor zlib
 BrandingText "MyLink Personal  ${VERSION}  /  Windows x64"
 VIProductVersion "${VERSION}.0"
@@ -26,7 +28,7 @@ Var TestMode
 Var DesktopLink
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安裝 MyLink Personal"
-!define MUI_WELCOMEPAGE_TEXT "按「安裝」將 MyLink 安裝在目前的 Windows 使用者帳戶，並自動安裝 MyLink 系統服務（安裝過程會請求一次系統管理員授權）。$\r$\n$\r$\n第一次開啟時，可選擇登入已有的服務、建立個人服務或使用 ID 連線。"
+!define MUI_WELCOMEPAGE_TEXT "按「安裝」將 MyLink 安裝至 C:\Program Files\MyLink，並自動安裝 MyLink 系統服務。$\r$\n$\r$\n第一次開啟時，可選擇登入已有的服務、建立個人服務或使用 ID 連線。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MyLink 已安裝完成"
@@ -77,6 +79,64 @@ Var DesktopLink
   ${EndIf}
 !macroend
 
+!macro StopService
+  System::Call 'advapi32::OpenSCManagerW(p 0, p 0, i 0x0001) p.r0'
+  ${If} $0 != 0
+    System::Call 'advapi32::OpenServiceW(p r0, w "MyLinkService", i 0x0024) p.r1'
+    ${If} $1 != 0
+      System::Call '*(i 0, i 0, i 0, i 0, i 0, i 0, i 0) p.r2'
+      ${If} $2 != 0
+        System::Call 'advapi32::ControlService(p r1, i 1, p r2) i.r3'
+        StrCpy $4 40
+        ${Do}
+          System::Call 'advapi32::QueryServiceStatus(p r1, p r2) i.r3'
+          ${If} $3 == 0
+            ${ExitDo}
+          ${EndIf}
+          System::Call '*$2(i, i.r5)'
+          ${If} $5 == 1
+            ${ExitDo}
+          ${EndIf}
+          IntOp $4 $4 - 1
+          ${If} $4 == 0
+            ${ExitDo}
+          ${EndIf}
+          Sleep 250
+        ${Loop}
+        System::Free $2
+      ${EndIf}
+      System::Call 'advapi32::CloseServiceHandle(p r1)'
+    ${EndIf}
+    System::Call 'advapi32::CloseServiceHandle(p r0)'
+  ${EndIf}
+!macroend
+
+!macro MigrateShortcut LinkPath LegacyTarget NewTarget Args
+  ${If} ${FileExists} "${LinkPath}"
+    !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+    ${If} $0 P<> 0
+      ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+      ${If} $1 P<> 0
+        ${IPersistFile::Load} $1 '("${LinkPath}",0).r2'
+        ${If} $2 == 0
+          ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,0).r2'
+          ${If} $2 == 0
+          ${AndIf} $3 == "${LegacyTarget}"
+            ${IShellLink::GetArguments} $0 '(.r4,${NSIS_MAX_STRLEN}).r2'
+            ${If} $2 == 0
+            ${AndIf} $4 S== "${Args}"
+              Delete "${LinkPath}"
+              CreateShortCut "${LinkPath}" "${NewTarget}" "${Args}" "${NewTarget}" 0
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+        ${IUnknown::Release} $1 ""
+      ${EndIf}
+      ${IUnknown::Release} $0 ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 Var AutoUpdate
 Var RemoveWizard
 Var PrepareWizard
@@ -92,6 +152,10 @@ Section "MyLink Windows 用戶端"
     File "${STAGE}\Deploy.zip"
     SetCompress auto
     File "${STAGE}\Deploy.sha256"
+  ${EndIf}
+  ; Stop MyLinkService before replacing C:\Program Files\MyLink\MyLink.exe.
+  ${If} $TestMode != "1"
+    !insertmacro StopService
   ${EndIf}
   ; Extract to the same volume first. Never truncate a working client on
   ; a failed download extraction, a full disk or a slow process shutdown.
@@ -131,20 +195,23 @@ SectionEnd
 
 Section -Finish
   SetOutPath "$INSTDIR"
-  ; Keep the wizard's removal manifest once it understands service cleanup too.
-  ; v0.2.48 is the first compatible uninstaller (48 << 16 = 3145728).
+  ; Keep the wizard's removal manifest once it understands Program Files + service cleanup.
+  ; v0.2.49 is the first compatible uninstaller (49 << 16 = 3211264).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 3145728
+  ${OrIf} $1 < 3211264
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation
   ${If} $TestMode == "1"
     CreateDirectory "$TEMP\Desktop"
+  ${Else}
+    !insertmacro MigrateShortcut "$DesktopLink" "${LEGACY_LOCATION}\MyLink.exe" "$INSTDIR\MyLink.exe" ""
+    !insertmacro MigrateShortcut "$SMSTARTUP\${APP}.lnk" "${LEGACY_LOCATION}\MyLink.exe" "$INSTDIR\MyLink.exe" "--startup"
   ${EndIf}
   ${IfNot} ${FileExists} "$DesktopLink"
     CreateShortCut "$DesktopLink" "$INSTDIR\MyLink.exe" "" "$INSTDIR\MyLink.exe" 0
@@ -159,13 +226,33 @@ Section -Finish
   ${EndIf}
   ${If} $TestMode != "1"
     CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\MyLink.exe"
-    WriteRegStr HKCU "${UNKEY}" "DisplayName" "${APP}"
-    WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\MyLink.exe"
-    WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall-MyLink.exe"'
-    WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
-    WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+    WriteRegStr HKLM "${UNKEY}" "DisplayName" "${APP}"
+    WriteRegStr HKLM "${UNKEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKLM "${UNKEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKLM "${UNKEY}" "DisplayIcon" "$INSTDIR\MyLink.exe"
+    WriteRegStr HKLM "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall-MyLink.exe"'
+    WriteRegDWORD HKLM "${UNKEY}" "NoModify" 1
+    WriteRegDWORD HKLM "${UNKEY}" "NoRepair" 1
+    ; Clean up legacy per-user registration and files from v0.2.48 or earlier
+    ; while preserving user profiles, start-in-tray and service configuration.
+    DeleteRegKey HKCU "${UNKEY}"
+    IfFileExists "${LEGACY_LOCATION}\Uninstall-MyLink.exe" 0 skipLegacyAppCleanup
+      Delete "${LEGACY_LOCATION}\Deploy.zip"
+      Delete "${LEGACY_LOCATION}\Deploy.sha256"
+      Delete "${LEGACY_LOCATION}\dotnet-LICENSE.txt"
+      Delete "${LEGACY_LOCATION}\Graphics-LICENSE.txt"
+      Delete "${LEGACY_LOCATION}\Audio-LICENSE.txt"
+      Delete "${LEGACY_LOCATION}\dotnet-ThirdPartyNotices.txt"
+      Delete "${LEGACY_LOCATION}\MyLink.exe"
+      Delete "${LEGACY_LOCATION}\Uninstall-MyLink.exe"
+      IfFileExists "${LEGACY_LOCATION}\Deploy\setup\installed.mjs" 0 +2
+        RMDir /r "${LEGACY_LOCATION}\Deploy"
+      RMDir "${LEGACY_LOCATION}"
+    skipLegacyAppCleanup:
+    Delete "${LEGACY_SERVICE_DIR}\MyLink.exe"
+    Delete "${LEGACY_SERVICE_DIR}\MyLinkVideo.dll"
+    Delete "${LEGACY_SERVICE_DIR}\MyLinkDisplay.dll"
+    RMDir "${LEGACY_SERVICE_DIR}"
   ${EndIf}
 SectionEnd
 
@@ -174,6 +261,7 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "此安裝程式需要 64 位元 Windows。" /SD IDOK
     Abort
   ${EndIf}
+  SetRegView 64
   SetShellVarContext current
   StrCpy $INSTDIR "${LOCATION}"
   StrCpy $2 "$LOCALAPPDATA\MyLink\Updates"
@@ -280,13 +368,17 @@ Function Launch
     FileClose $1
   ${Else}
     ClearErrors
-    Exec '"$INSTDIR\MyLink.exe"'
-    IfErrors 0 +2
-      MessageBox MB_OK|MB_ICONEXCLAMATION "安裝已完成。請從桌面捷徑開啟 MyLink Personal。"
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\MyLink.exe"'
+    IfErrors 0 +4
+      ClearErrors
+      Exec '"$INSTDIR\MyLink.exe"'
+      IfErrors 0 +2
+        MessageBox MB_OK|MB_ICONEXCLAMATION "安裝已完成。請從桌面捷徑開啟 MyLink Personal。"
   ${EndIf}
 FunctionEnd
 
 Function un.onInit
+  SetRegView 64
   SetShellVarContext current
   ${If} $INSTDIR == "${LOCATION}"
     !insertmacro RequireClosed
@@ -339,6 +431,7 @@ Section "Uninstall"
     ExecWait '"$INSTDIR\MyLink.exe" --service-uninstall-if-present' $0
     skipServiceCleanup:
     Delete "$SMPROGRAMS\${APP}.lnk"
+    DeleteRegKey HKLM "${UNKEY}"
     DeleteRegKey HKCU "${UNKEY}"
   ${EndIf}
   SetOutPath "$TEMP"

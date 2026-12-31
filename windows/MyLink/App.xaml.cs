@@ -16,6 +16,11 @@ internal static class Launcher
         if (args is ["--service-uninstall-if-present"])
         {
             if (ServiceManager.QueryServiceInstallState() == ServiceInstallState.NotInstalled) return 0;
+            if (ServiceManager.IsAdministrator())
+            {
+                try { ServiceManager.UninstallService(); return 0; }
+                catch { return 1; }
+            }
             return ServiceManager.RunElevatedAction("--service-admin uninstall") ? 0 : 1;
         }
         if (args is ["--display-helper", ..]) return DisplayLink.Run(args);

@@ -37,6 +37,8 @@ internal static class ServiceManager
     internal const string ServiceDescription = "提供 MyLink 登入前實體主控台無人值守連線與工作階段銜接服務。";
 
     internal static string ProgramFilesDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MyLink");
+    internal static string LegacyServiceDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MyLink Personal");
     internal static string InstalledServiceExe => Path.Combine(ProgramFilesDir, "MyLink.exe");
 
@@ -260,9 +262,8 @@ internal static class ServiceManager
         finally { CloseHandle(userToken); }
     }
 
-    // Invoked by installer during setup (runs as current user so %LOCALAPPDATA% matches the user).
-    // Always installs/updates MyLinkService in Program Files; pre-login access stays fail-closed
-    // until the user has configured an unattended password and at least one Trusted ID.
+    // Invoked by installer during setup. Installs/updates MyLinkService in C:\Program Files\MyLink;
+    // preserves any existing ServiceConfig on upgrade and stays fail-closed until configured.
     internal static int InstallAtSetup()
     {
         try
@@ -271,6 +272,14 @@ internal static class ServiceManager
             string ownerSid = id.User?.Value ?? "";
             string ownerAccount = id.Name;
             if (string.IsNullOrEmpty(ownerSid)) return 1;
+
+            string currentExe = Environment.ProcessPath ?? InstalledServiceExe;
+            bool elevated = IsAdministrator();
+            ServiceConfig? existing = null;
+            if (elevated)
+            {
+                try { existing = ServiceStore.Default.Read(); } catch { }
+            }
 
             var assist = AssistIdentity.Default;
             string? secret = null;
@@ -290,26 +299,42 @@ internal static class ServiceManager
             }
             catch { }
 
-            CloudflareTrustConfig? cf = null;
-            try
+            ServiceConfig config;
+            if (existing != null && (!string.Equals(existing.OwnerSid, ownerSid, StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(secret)))
             {
-                var profile = ProfileStore.Default.Read();
-                if (profile is { Session: not null })
-                    cf = new CloudflareTrustConfig(profile.Address, profile.Instance, profile.Browser, profile.Session, false);
+                // Preserve existing service owner and credentials (e.g. installer elevated under another admin account).
+                config = existing with { InstallExe = currentExe };
             }
-            catch { }
+            else
+            {
+                bool cfEnabled = existing?.Cloudflare?.RequireCloudflareTrust ?? false;
+                CloudflareTrustConfig? cf = existing?.Cloudflare;
+                try
+                {
+                    var profile = ProfileStore.Default.Read();
+                    if (profile is { Session: not null })
+                        cf = new CloudflareTrustConfig(profile.Address, profile.Instance, profile.Browser, profile.Session, cfEnabled);
+                }
+                catch { }
 
-            var config = new ServiceConfig(
-                OwnerSid: ownerSid,
-                OwnerAccount: ownerAccount,
-                InstallExe: Environment.ProcessPath ?? InstalledServiceExe,
-                AssistSecret: secret,
-                AssistNumber: number,
-                Credential: credential,
-                Paused: paused,
-                Blocked: blocked,
-                Policy: policy,
-                Cloudflare: cf);
+                config = new ServiceConfig(
+                    OwnerSid: ownerSid,
+                    OwnerAccount: ownerAccount,
+                    InstallExe: currentExe,
+                    AssistSecret: secret,
+                    AssistNumber: number,
+                    Credential: credential,
+                    Paused: paused,
+                    Blocked: blocked,
+                    Policy: policy,
+                    Cloudflare: cf);
+            }
+
+            if (elevated)
+            {
+                InstallAndStart(config);
+                return 0;
+            }
 
             string handoff = ServiceStore.WriteHandoff(config);
             bool ok = RunElevatedAction($"--service-admin install \"{handoff}\"");
@@ -385,6 +410,23 @@ internal static class ServiceManager
         store.Save(config);
         EnableSasPolicy(store);
         RegisterAndStartService();
+        CleanupLegacyServiceDir();
+    }
+
+    private static void CleanupLegacyServiceDir()
+    {
+        if (string.Equals(Path.GetFullPath(LegacyServiceDir), Path.GetFullPath(ProgramFilesDir), StringComparison.OrdinalIgnoreCase))
+            return;
+        if (!Directory.Exists(LegacyServiceDir)) return;
+        foreach (var name in new[] { "MyLink.exe", "MyLinkVideo.dll", "MyLinkDisplay.dll" })
+        {
+            string file = Path.Combine(LegacyServiceDir, name);
+            if (!File.Exists(file)) continue;
+            try { File.Delete(file); }
+            catch { MoveFileExW(file, null, 4 /* MOVEFILE_DELAY_UNTIL_REBOOT */); }
+        }
+        try { Directory.Delete(LegacyServiceDir, false); }
+        catch { MoveFileExW(LegacyServiceDir, null, 4); }
     }
 
     private static void CopyServiceBinaries(string sourceExe)
@@ -580,17 +622,9 @@ internal static class ServiceManager
 
         RestoreSasPolicy(store);
         store.DeleteAll();
-
-        if (Directory.Exists(ProgramFilesDir))
-        {
-            foreach (var file in Directory.GetFiles(ProgramFilesDir))
-            {
-                try { File.Delete(file); }
-                catch { MoveFileExW(file, null, 4 /* MOVEFILE_DELAY_UNTIL_REBOOT */); }
-            }
-            try { Directory.Delete(ProgramFilesDir, false); }
-            catch { MoveFileExW(ProgramFilesDir, null, 4); }
-        }
+        // Do not delete ProgramFilesDir (C:\Program Files\MyLink), which is the main application
+        // install directory managed by Uninstall-MyLink.exe. Clean only the legacy v0.2.48 service folder.
+        CleanupLegacyServiceDir();
     }
 
     [StructLayout(LayoutKind.Sequential)]

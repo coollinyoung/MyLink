@@ -33,7 +33,7 @@ const leftovers = () => (existsSync(backups) ? readdirSync(backups) : [])
 const bundle = join(folder, "Deploy.zip")
 const checksum = join(folder, "Deploy.sha256")
 const test = resolve("windows/MyLink.Tests/bin/Release/net10.0-windows10.0.19041.0/MyLink.Tests.exe")
-const env = { ...process.env, TEMP: root, TMP: root, LOCALAPPDATA: root, APPDATA: root }
+const env = { ...process.env, TEMP: root, TMP: root, LOCALAPPDATA: root, APPDATA: root, __COMPAT_LAYER: "RunAsInvoker" }
 for (const key of Object.keys(env))
   if (/^(path$|node_|npm_|cf_|cloudflare_|wrangler_)/i.test(key)) delete env[key]
 env.PATH = join(env.SystemRoot, "System32") + ";" + env.SystemRoot
@@ -132,7 +132,10 @@ console.log("Testing installer in", root)
 const profile = join(root, "MyLink", "Client", "personal.dat")
 mkdirSync(dirname(profile), { recursive: true })
 writeFileSync(profile, "preserve")
-assert.doesNotMatch(readFileSync("installer/MyLink.nsi", "utf8"), /!insertmacro\s+MUI_PAGE_COMPONENTS/i)
+const nsi = readFileSync("installer/MyLink.nsi", "utf8")
+assert.doesNotMatch(nsi, /!insertmacro\s+MUI_PAGE_COMPONENTS/i)
+assert.match(nsi, /!define\s+LOCATION\s+"\$PROGRAMFILES64\\MyLink"/)
+assert.match(nsi, /^RequestExecutionLevel\s+admin$/m)
 install()
 assert.ok(!existsSync(deploy), "Installing the client should not extract the wizard")
 assert.equal(readFileSync(checksum, "utf8"), digest(bundle))

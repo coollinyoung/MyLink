@@ -64,7 +64,19 @@ internal sealed class DeploymentWizard(string directory, string? backupRoot = nu
         {
             throw new ClientError("部署精靈壓縮包損毀或不完整。請重新下載並執行完整安裝檔。");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
+        {
+            string appDeploy = Path.Combine(AppContext.BaseDirectory, "Deploy");
+            if (!ServiceManager.IsAdministrator() &&
+                string.Equals(Path.GetFullPath(directory), Path.GetFullPath(appDeploy), StringComparison.OrdinalIgnoreCase) &&
+                ServiceManager.RunElevatedAction("--prepare-wizard") &&
+                Installed)
+            {
+                return;
+            }
+            throw new ClientError("無法準備部署精靈。請確認磁碟空間與寫入權限，或重新執行完整安裝檔。");
+        }
+        catch (IOException)
         {
             throw new ClientError("無法準備部署精靈。請確認磁碟空間與寫入權限，或重新執行完整安裝檔。");
         }

@@ -280,6 +280,10 @@ internal static partial class Program
             var loaded = store.Read()!;
             Expect(loaded.AssistNumber == hostId && loaded.AssistSecret == hostSecret && loaded.OwnerSid == ownerSid,
                 "ServiceStore roundtrip mismatch");
+            Expect(ServiceManager.ProgramFilesDir.EndsWith(@"\MyLink", StringComparison.OrdinalIgnoreCase),
+                "Service install dir must be Program Files\\MyLink: " + ServiceManager.ProgramFilesDir);
+            Expect(ServiceManager.InstalledServiceExe.EndsWith(@"\MyLink\MyLink.exe", StringComparison.OrdinalIgnoreCase),
+                "Service exe must be Program Files\\MyLink\\MyLink.exe: " + ServiceManager.InstalledServiceExe);
 
             // Test handoff write & one-time consume deletion
             string handoffPath = ServiceStore.WriteHandoff(initial, Path.Combine(dir, "handoff"), enforceAcl: false);
