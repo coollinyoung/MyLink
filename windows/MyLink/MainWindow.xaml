@@ -1,0 +1,897 @@
+<Window x:Class="MyLink.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MyLink Personal" Width="964" Height="722" MinWidth="780" MinHeight="520"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft JhengHei UI"
+        FontSize="15" Foreground="#172E53" Background="#F4F7FC" Language="zh-TW"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <SolidColorBrush x:Key="Blue" Color="#2855DF"/>
+    <SolidColorBrush x:Key="Quiet" Color="#516684"/>
+    <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style x:Key="Title" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="27"/><Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,0,0,10"/>
+    </Style>
+    <Style x:Key="Note" TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="23"/>
+      <Setter Property="Foreground" Value="{StaticResource Quiet}"/>
+    </Style>
+    <Style x:Key="Label" TargetType="TextBlock">
+      <Setter Property="Margin" Value="0,12,0,6"/><Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#EDF2FE"/><Setter Property="Foreground" Value="#2148BB"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="16,10"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".8"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".65"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Padding" Value="13,7"/>
+      <Setter Property="Margin" Value="10,0,0,0"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Visibility, ElementName=BrandSuffix}" Value="Collapsed">
+          <Setter Property="Padding" Value="7,7"/>
+          <Setter Property="Margin" Value="8,0,0,0"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource Blue}"/>
+      <Setter Property="Padding" Value="18,12"/>
+    </Style>
+    <Style x:Key="StartChoice" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Margin" Value="0,0,0,12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" Background="White" CornerRadius="12" BorderThickness="1"
+                    BorderBrush="#D6E1F2" Padding="17,16">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="46" Height="46" Background="{TemplateBinding Background}" CornerRadius="12">
+                  <Canvas Width="24" Height="24">
+                    <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{DynamicResource ChoiceIcon}"/>
+                  </Canvas>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="15,0,10,0" VerticalAlignment="Center">
+                  <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold" FontSize="18" Foreground="#172E53"/>
+                  <TextBlock Text="{TemplateBinding Tag}" FontSize="14" FontWeight="Normal" Margin="0,4,0,0"
+                             Foreground="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="20"/>
+                </StackPanel>
+                <Path Grid.Column="2" Data="M1,1 L7,7 1,13" VerticalAlignment="Center" Stroke="#57729C"
+                      StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="#779AFF"/>
+                <Setter TargetName="Frame" Property="Background" Value="#F6F9FF"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Blue}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Frame" Property="Background" Value="#EAF0FF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Field" TargetType="Control">
+      <Setter Property="BorderBrush" Value="#BACAE1"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="#FBFCFF"/><Setter Property="Padding" Value="10,9"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Control">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+            <ScrollViewer x:Name="PART_ContentHost"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#2855DF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="TextBox" BasedOn="{StaticResource Field}"/>
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource Field}"/>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="#F1F6FF"/>
+      <Setter Property="Padding" Value="18"/><Setter Property="Margin" Value="0,14,0,4"/>
+    </Style>
+    <DrawingImage x:Key="Mark">
+      <DrawingImage.Drawing><DrawingGroup>
+        <DrawingGroup.Transform><RotateTransform Angle="-40" CenterX="24" CenterY="24"/></DrawingGroup.Transform>
+        <GeometryDrawing Geometry="M21 34H14 A10 10 0 0 1 14 14H21">
+          <GeometryDrawing.Pen><Pen Brush="#2855DF" Thickness="6" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Geometry="M27 14H34 A10 10 0 0 1 34 34H27">
+          <GeometryDrawing.Pen><Pen Brush="#12AE9B" Thickness="6" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Geometry="M15 24H33">
+          <GeometryDrawing.Pen><Pen Brush="#163574" Thickness="6" StartLineCap="Round" EndLineCap="Round"/></GeometryDrawing.Pen>
+        </GeometryDrawing>
+      </DrawingGroup></DrawingImage.Drawing>
+    </DrawingImage>
+    <ItemsPanelTemplate x:Key="CardPanel">
+      <WrapPanel SizeChanged="TileSizeChanged"/>
+    </ItemsPanelTemplate>
+    <DataTemplate x:Key="ComputerCard">
+      <Border Margin="0,0,10,12" CornerRadius="12" Background="#EFF3FA">
+        <StackPanel>
+          <Grid>
+          <Border Background="{Binding Tile}" CornerRadius="12,12,0,0" Height="105"
+                  Focusable="{Binding CanConnect}" MouseLeftButtonDown="DesktopMouseDown"
+                  KeyDown="DesktopKeyDown" AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Detail}">
+            <Border.Style>
+              <Style TargetType="Border">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding CanConnect}" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
+            <Grid>
+              <TextBlock Text="{Binding Marker}" Margin="10,7" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
+              <StackPanel VerticalAlignment="Center" Margin="8,0">
+                <Path Data="M0 4 L15 2 L15 16 H0 Z M17 1.8 L36 0 V16 H17 Z M0 18 H15 V32 L0 30 Z M17 18 H36 V34 L17 32.2 Z"
+                      HorizontalAlignment="Center" Fill="White"/>
+                <TextBlock Text="{Binding Subtitle}" TextAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           Foreground="White" FontSize="12" Margin="0,6,0,2"/>
+                <Viewbox StretchDirection="DownOnly" Stretch="Uniform" MaxHeight="22">
+                  <TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextAlignment="Center" Foreground="White" FontSize="15"
+                             FontFamily="Consolas, Microsoft JhengHei UI" FontWeight="Bold"/>
+                </Viewbox>
+              </StackPanel>
+            </Grid>
+          </Border>
+            <Button HorizontalAlignment="Right" VerticalAlignment="Top" Width="29" Height="28" Padding="0"
+                    Margin="5" Background="#280C1932" Click="StarClick" x:Name="Star"
+                    AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+              <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                  <Setter Property="ToolTip" Value="加入我的最愛"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Favorite}" Value="True">
+                      <Setter Property="ToolTip" Value="從我的最愛移除"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+              <Path StrokeLineJoin="Round" StrokeThickness="1.5" Data="M9 1 L11.5 6.5 17.5 7 13 11.4 14.4 17 9 14 3.6 17 5 11.4 .5 7 6.5 6.5 Z">
+                <Path.Style>
+                  <Style TargetType="Path">
+                    <Setter Property="Stroke" Value="White"/>
+                    <Setter Property="Fill" Value="Transparent"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Favorite}" Value="True">
+                        <Setter Property="Stroke" Value="#FFE99C"/>
+                        <Setter Property="Fill" Value="#FFD252"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Path.Style>
+              </Path>
+            </Button>
+          </Grid>
+          <DockPanel Margin="11,2,3,2" Height="35">
+            <Ellipse Width="9" Height="9" Fill="{Binding Color}" Margin="0,0,7,0" ToolTip="{Binding Detail}"/>
+            <Button DockPanel.Dock="Right" Width="30" Padding="0" Background="Transparent" Click="ShowCardMenu"
+                    AutomationProperties.Name="裝置選單" ToolTip="設定別名及管理裝置">
+              <StackPanel>
+                <Ellipse Fill="#53617C" Width="4" Height="4"/>
+                <Ellipse Fill="#53617C" Width="4" Height="4" Margin="0,3"/>
+                <Ellipse Fill="#53617C" Width="4" Height="4"/>
+              </StackPanel>
+            </Button>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
+              <TextBlock.ToolTip>
+                <ToolTip Content="{Binding PlacementTarget.Text, RelativeSource={RelativeSource Self}}"/>
+              </TextBlock.ToolTip>
+            </TextBlock>
+          </DockPanel>
+          <TextBlock Text="{Binding GroupTitle}" ToolTip="{Binding GroupTitle}" FontSize="12"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="#506889" Margin="27,-4,10,8">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding GroupTitle}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+    <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <DockPanel Background="Transparent" Height="36">
+              <Border x:Name="Track" DockPanel.Dock="Right" Width="42" Height="22" CornerRadius="11"
+                      Background="#F6F8FC" BorderThickness="1" BorderBrush="#61718A">
+                <Ellipse x:Name="Knob" Fill="#52647D" Width="14" Height="14" Margin="3,0" HorizontalAlignment="Left"/>
+              </Border>
+              <TextBlock DockPanel.Dock="Right" x:Name="State" Margin="8,0" Foreground="{StaticResource Quiet}"
+                         VerticalAlignment="Center" Text="關閉" FontSize="13"/>
+              <ContentPresenter VerticalAlignment="Center" TextBlock.FontWeight="SemiBold"/>
+            </DockPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{StaticResource Blue}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource Blue}"/>
+                <Setter TargetName="Knob" Property="Fill" Value="White"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="State" Property="Text" Value="開啟"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value=".82"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid>
+  <DockPanel x:Name="Dashboard" Background="#F4F7FC">
+    <Border DockPanel.Dock="Top" Background="White" BorderBrush="#DFE7F4" BorderThickness="0,0,0,1" Padding="22,15">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="CancelEmailButton" Content="取消登入" Click="CancelEmail" Visibility="Collapsed" Margin="8,0,0,0"/>
+        <Button DockPanel.Dock="Right" x:Name="FeatureButton" ToolTip="功能表" AutomationProperties.Name="功能表"
+                Padding="10,8" Margin="8,0,0,0" Click="OpenFeatures" FontFamily="Segoe MDL2 Assets" Content="&#xE713;"/>
+        <Button DockPanel.Dock="Right" x:Name="UpdateButton" Click="UpdateClick" Content="檢查更新" Style="{StaticResource HeaderAction}"/>
+        <Button DockPanel.Dock="Right" x:Name="MinimizeSharing" Click="MinimizeSharingClick" Content="縮到通知區"
+                Visibility="{Binding Visibility, ElementName=SharingPanel}" ToolTip="最小化 MyLink 並保持連線，可從通知區開啟或停止分享"
+                Style="{StaticResource HeaderAction}"/>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="AssistSwitch" Content="ID 連線" Click="ToggleAssist" Style="{StaticResource HeaderAction}" Visibility="Collapsed"/>
+          <Button x:Name="IpSwitch" Content="IP 直連" Click="EnterIp" Style="{StaticResource HeaderAction}" Visibility="Collapsed"/>
+        </StackPanel>
+        <Border x:Name="StatusPill" DockPanel.Dock="Right" Background="#F1F5FB" CornerRadius="18" Padding="12,7">
+          <StackPanel Orientation="Horizontal">
+            <Ellipse x:Name="Dot" Fill="#899BB6" Width="8" Height="8" Margin="0,0,8,0"/>
+            <TextBlock x:Name="Status" Text="尚未連線" FontSize="13" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+          <Image Source="{StaticResource Mark}" Width="34" Height="34"/>
+          <TextBlock Text="MyLink" FontWeight="Bold" FontSize="24" Margin="10,0,12,0"/>
+          <TextBlock x:Name="BrandSuffix" Text="Personal" FontSize="17" Foreground="{StaticResource Quiet}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <Border x:Name="AccountBanner" Visibility="Collapsed" VerticalAlignment="Center"
+                BorderBrush="#D9E2F1" BorderThickness="1,0,0,0" Margin="14,0,10,0" Padding="12,0,0,0">
+          <StackPanel>
+            <TextBlock x:Name="AccountRole" FontSize="12" Foreground="{StaticResource Blue}" FontWeight="SemiBold"
+                       TextWrapping="NoWrap"/>
+            <TextBlock x:Name="AccountName" FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </StackPanel>
+        </Border>
+      </DockPanel>
+    </Border>
+    <Border x:Name="SharingPanel" DockPanel.Dock="Top" Visibility="Collapsed"
+            Background="#FFF4F1" BorderBrush="#F4D6CE" BorderThickness="0,0,0,1" Padding="30,8">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="StopControl" Click="StopControlClick" Content="停止控制"
+                Foreground="White" Background="#B32632" Padding="14,7" FontSize="14"/>
+        <Button DockPanel.Dock="Right" x:Name="StopSound" Click="StopSoundClick" Content="停止分享聲音"
+                Visibility="Collapsed" Margin="0,0,10,0" Padding="14,7" FontSize="14"/>
+        <Ellipse Width="9" Height="9" Fill="#C13240" Margin="0,0,10,0"/>
+        <TextBlock x:Name="SharingLabel" AutomationProperties.LiveSetting="Assertive" Foreground="#84202C"
+                   VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+    <Grid Margin="26,24,26,24" x:Name="Body">
+      <Grid.Style>
+        <Style TargetType="Grid">
+          <Setter Property="MaxWidth" Value="1140"/>
+          <Style.Triggers>
+            <MultiDataTrigger>
+              <MultiDataTrigger.Conditions>
+                <Condition Binding="{Binding Visibility, ElementName=DevicesPage}" Value="Visible"/>
+                <Condition Binding="{Binding Visibility, ElementName=PersonalPages}" Value="Visible"/>
+              </MultiDataTrigger.Conditions>
+              <Setter Property="MaxWidth" Value="1690"/>
+            </MultiDataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Grid.Style>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="242"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <DockPanel Margin="4,12,24,0">
+        <TextBlock DockPanel.Dock="Bottom" x:Name="VersionLabel" Text="Windows" Foreground="#627595" FontSize="13" Margin="0,12"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+          <Border x:Name="IdCard" Visibility="Collapsed" CornerRadius="14" Background="White"
+                  BorderThickness="1" BorderBrush="#D9E4F6" Padding="13,11" Margin="0,0,1,12">
+            <StackPanel>
+              <DockPanel>
+                <Button x:Name="CopyAssistId" DockPanel.Dock="Right" Content="複製 ID" Padding="8,5"
+                        FontSize="13" Click="CopyAssist" IsEnabled="False"/>
+                <TextBlock Text="我的裝置 ID" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="MyAssistId" FontSize="25" FontFamily="Consolas" FontWeight="Bold" Margin="0,6,0,0"
+                         Foreground="#2148BB" Text="--- --- ---" AutomationProperties.Name="我的裝置 ID"/>
+              <TextBlock x:Name="AssistState" FontSize="13" Margin="0,2,0,8" Text="ID 連線中…"/>
+              <CheckBox x:Name="AcceptAssist" Content="接收 ID 連線請求" Click="ChangeAssistPermission" FontSize="13" IsEnabled="False"/>
+              <Border BorderBrush="#DFE7F4" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,8,0,0">
+                <StackPanel>
+                  <TextBlock x:Name="AccessState" FontWeight="SemiBold" FontSize="13" Text="無人值守　未開啟"/>
+                  <WrapPanel Margin="0,7,0,0">
+                    <Button x:Name="EditAccess" Click="EditAccessClick" Content="設定密碼" Padding="10,6" FontSize="13" IsEnabled="False"/>
+                    <Button x:Name="DisableAccess" Click="DisableAccessClick" Content="關閉" Foreground="#AE2733"
+                            Background="#FFF1F0" Padding="10,6" Margin="6,0,0,0" FontSize="13" Visibility="Collapsed"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+          <Border x:Name="IpCard" Visibility="Collapsed" CornerRadius="14" Background="White"
+                  BorderThickness="1" BorderBrush="#D9E4F6" Padding="13,11" Margin="0,0,1,12">
+            <StackPanel>
+              <DockPanel>
+                <Button x:Name="CopyHomeIp" DockPanel.Dock="Right" Content="複製 IP" Padding="8,5"
+                        FontSize="13" Click="CopyIp" ToolTip="複製選取的 IP 位址與自訂連接埠"/>
+                <TextBlock Text="本機 IP" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="SingleIp" Visibility="Collapsed" FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"
+                         Foreground="#2148BB" Margin="0,8,0,6" Text="{Binding SelectedItem, ElementName=HomeIp}"/>
+              <ComboBox x:Name="HomeIp" FontFamily="Consolas" FontSize="13" Margin="0,8,0,6"
+                        ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="本機 IP 位址"/>
+              <TextBlock x:Name="IpSummary" FontSize="13"/>
+              <Button x:Name="IpHostButton" Click="OpenFeatures" Content="IP 接收設定" Margin="0,8,0,0" Padding="10,5"
+                      HorizontalAlignment="Left" FontSize="13"/>
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="Section" Foreground="#2855DF" FontWeight="SemiBold" Text="個人服務"/>
+          <TextBlock x:Name="SideTitle" Text="連結你的電腦" FontWeight="Bold" FontSize="23" Margin="0,8,0,18"/>
+          <Viewbox x:Name="CloudDiagram" Width="204" HorizontalAlignment="Left" Margin="0,6,0,18">
+            <Canvas Width="208" Height="141">
+              <Ellipse Fill="#E5EDFF" Width="134" Height="134" Canvas.Left="37" Canvas.Top="2"/>
+              <Path Stroke="#6491EB" StrokeThickness="2" StrokeDashArray="2,2" Data="M33 84V50H174V88"/>
+              <Path Stroke="#2855DF" StrokeThickness="3" Fill="White" Data="M82 66 A17 17 0 0 1 80 32 A25 25 0 0 1 128 30 A18 18 0 0 1 128 66Z"/>
+              <Path Stroke="#12AE9B" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M95 41L102 48L115 34"/>
+              <Path Fill="White" Stroke="#254887" StrokeThickness="3" StrokeLineJoin="Round" Data="M4 83H64V123H4Z M34 123V134 M18 134H50"/>
+              <Path Stroke="#2855DF" StrokeThickness="3" Fill="#EDF3FF" Data="M16 94H51V112H16Z"/>
+              <Path Stroke="#254887" StrokeThickness="3" StrokeLineJoin="Round" Fill="White" Data="M147 88H201V125H147Z M139 125H207L201 132H146Z"/>
+              <Ellipse Fill="#13AE98" Width="11" Height="11" Canvas.Left="168" Canvas.Top="101"/>
+            </Canvas>
+          </Viewbox>
+          <TextBlock x:Name="SideNote" Style="{StaticResource Note}" Text="每台電腦都使用同一個個人網址。完成配對後，就能在這裡看見彼此的連線狀態。"/>
+          <StackPanel x:Name="QuickGuide" Visibility="Collapsed">
+            <TextBlock x:Name="ConnectionGuide" Style="{StaticResource Note}" Text="免登入、免部署。請先核對雙方 ID。無人值守可控制鍵鼠，預設分享系統聲音。請勿把密碼交給陌生人。"/>
+            <Button x:Name="PersonalMode" Margin="0,20,0,8" Click="ToggleAssist" Content="管理模式"/>
+            <TextBlock x:Name="ManagementHint" Style="{StaticResource Note}" FontSize="13" Text="管理自己的電腦、登入或建立個人服務。"/>
+          </StackPanel>
+          <StackPanel x:Name="AccountActions" Visibility="Collapsed">
+            <Button x:Name="CollabButton" Content="同事協作" Click="StartCollaboration" Margin="0,16,0,8" Style="{StaticResource Primary}"/>
+            <Button x:Name="ChangeButton" Content="更換個人網址" Click="Change" Margin="0,0,0,8"/>
+            <Button x:Name="ManageButton" Content="Cloudflare 部署精靈" Click="SetupClick" Visibility="Collapsed" Margin="0,0,0,8"/>
+            <Button x:Name="LogoutButton" Content="登出本機" Click="Logout" Foreground="#A13948" Background="Transparent"/>
+          </StackPanel>
+        </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+      <Border Grid.Column="1" Background="White" CornerRadius="18" BorderBrush="#DFE7F4" BorderThickness="1">
+        <DockPanel Margin="0,8">
+          <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Padding="14,10" CornerRadius="8" Margin="24,10,24,0">
+            <TextBlock x:Name="Message" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+          </Border>
+          <Border x:Name="LeaveDesktopPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FFF5E0"
+                  CornerRadius="8" Margin="24,10,24,0" Padding="14,10">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="中斷並繼續" Click="ConfirmLeaveDesktop" Foreground="#A13948" Margin="8,0,0,0"/>
+              <Button x:Name="StayButton" DockPanel.Dock="Right" Content="取消" Click="StayConnected" Margin="8,0,0,0"/>
+              <TextBlock x:Name="LeaveDesktopText" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <Border x:Name="NicknameForm" DockPanel.Dock="Top" Visibility="Collapsed" Background="#F1F5FF"
+                  CornerRadius="10" Padding="14,11" Margin="22,10,22,0">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock Text="本機別名" FontWeight="SemiBold" Foreground="{StaticResource Blue}" Margin="0,0,12,0"/>
+                <TextBlock x:Name="NicknameTarget" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+              <DockPanel Margin="0,8,0,0">
+                <Button x:Name="SaveAliasButton" DockPanel.Dock="Right" Content="儲存" Click="SubmitAlias" Padding="13,6"
+                        Style="{StaticResource Primary}"/>
+                <Button x:Name="CancelAliasButton" DockPanel.Dock="Right" Content="取消" Click="CancelAlias" Padding="13,6" Margin="4,0"/>
+                <TextBox x:Name="NicknameBox" MaxLength="32" Padding="8,5" KeyDown="AliasKey"
+                         AutomationProperties.Name="本機別名" ToolTip="最多 32 個字，僅在此 Windows 帳戶顯示"/>
+              </DockPanel>
+            </StackPanel>
+          </Border>
+          <Border x:Name="GroupEditor" DockPanel.Dock="Top" Visibility="Collapsed" Background="#F1F5FF"
+                  CornerRadius="10" Padding="14,11" Margin="22,10,22,0" PreviewKeyDown="GroupEditorKey">
+            <StackPanel>
+              <TextBlock x:Name="GroupHeading" FontWeight="SemiBold" Foreground="{StaticResource Blue}"/>
+              <DockPanel Margin="0,8,0,0">
+                <Button x:Name="SaveGroupButton" DockPanel.Dock="Right" Click="SubmitGroup" Padding="13,6" Style="{StaticResource Primary}"/>
+                <Button x:Name="CancelGroupButton" Content="取消" DockPanel.Dock="Right" Click="CancelGroup" Padding="13,6" Margin="5,0"/>
+                <TextBox x:Name="GroupName" MaxLength="32" Padding="8,5" AutomationProperties.Name="分組名稱"/>
+              </DockPanel>
+            </StackPanel>
+          </Border>
+          <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="30,22,30,17">
+              <StackPanel x:Name="AssistPage" Visibility="Collapsed" Margin="0,0,0,14">
+                <DockPanel Margin="0,0,0,10">
+                  <Button DockPanel.Dock="Right" Content="最近連線 ↓" Click="JumpToRecent" Background="Transparent"
+                          Padding="8,4" FontSize="14" Visibility="{Binding Visibility, ElementName=RecentSection}"/>
+                  <TextBlock x:Name="ConnectionHeading" Text="連線到另一台電腦" Style="{StaticResource Title}" Margin="0"/>
+                </DockPanel>
+                <StackPanel x:Name="AccessSetup" Visibility="Collapsed">
+                  <TextBlock FontWeight="SemiBold" FontSize="18" Text="設定本機的無人值守密碼"/>
+                  <TextBlock Foreground="#953412" Text="知道本機 ID 和密碼的人可查看主螢幕、操作鍵鼠、雙向複製文字及檔案，預設分享系統聲音（含通知音），無須再按允許。請使用獨立密碼，勿使用 Windows 或信箱密碼。" Margin="0,6,0,8" FontSize="14"/>
+                  <TextBlock Style="{StaticResource Note}" FontSize="14" Text="至少 8 碼，含 1 個大寫英文字母及 1 個符號（如 !、@、#）。"/>
+                  <Grid Margin="0,8,0,10">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="新密碼" Margin="0,0,0,4" FontSize="14"/>
+                      <PasswordBox x:Name="NewAccessPassword" AutomationProperties.Name="新密碼" MaxLength="256"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="再次輸入密碼" Margin="0,0,0,4" FontSize="14"/>
+                      <PasswordBox x:Name="RepeatAccessPassword" AutomationProperties.Name="再次輸入密碼" MaxLength="256"/>
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal">
+                    <Button x:Name="SaveAccess" Click="SaveAccessClick" Content="啟用無人值守" Style="{StaticResource Primary}" Padding="16,8"/>
+                    <Button x:Name="CancelAccess" Click="CancelAccessClick" Content="取消" Margin="10,0,0,0" Padding="16,8"/>
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="AssistDial">
+                  <TextBlock x:Name="DialLabel" Text="對方的裝置 ID" FontWeight="SemiBold" Margin="0,0,0,7"/>
+                  <DockPanel>
+                    <Button x:Name="DialAssist" DockPanel.Dock="Right" Content="連線" Click="RequestAssist"
+                            Style="{StaticResource Primary}" Margin="10,0,0,0" MinWidth="90" IsEnabled="False"/>
+                    <TextBox x:Name="AssistInput" FontSize="17" MaxLength="128" TextChanged="DestinationChanged"
+                             KeyDown="AssistKey" AutomationProperties.Name="對方的 ID、IP 或裝置別名"/>
+                  </DockPanel>
+                  <WrapPanel>
+                    <CheckBox x:Name="UseAccess" Content="使用密碼連線" Click="UseAccessClick" Margin="0,10,20,0" FontSize="14"/>
+                    <CheckBox x:Name="RememberAccess" Content="在這台電腦記住密碼" Margin="0,10,0,0" FontSize="14"
+                              Visibility="Collapsed" ToolTip="只在信任的 Windows 帳戶使用。能使用此帳戶的人也可雙擊連線。"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="IpPasswordLabel" Visibility="Collapsed" FontWeight="SemiBold" Margin="0,10,0,0" Text="對方的 IP 直連密碼"/>
+                  <PasswordBox x:Name="AccessPassword" PasswordChanged="PasswordTyped" MaxLength="256" KeyDown="AssistKey" Visibility="Collapsed"
+                               AutomationProperties.Name="對方的無人值守密碼" Margin="0,8,0,0"/>
+                  <TextBlock x:Name="AssistHint" Style="{StaticResource Note}" FontSize="14" Text="輸入對方提供的 9 位數 ID，等待對方同意。" Margin="0,7,0,0"/>
+                </StackPanel>
+                <Border x:Name="AssistOffer" Visibility="Collapsed" Background="#FFF6E6" CornerRadius="12" Padding="16">
+                  <StackPanel>
+                    <TextBlock x:Name="AssistCaller" FontSize="19" FontWeight="Bold" AutomationProperties.LiveSetting="Assertive"/>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,7,0,12" Text="僅觀看會分享整個主螢幕。允許控制還會開放鍵盤、滑鼠，並允許對方雙向複製文字及檔案。若不認識對方，請拒絕。"/>
+                    <WrapPanel>
+                      <Button x:Name="RejectAssist" Click="RejectRequest" Content="拒絕" Foreground="#AC2636" Background="White"/>
+                      <Button x:Name="ViewAssist" Click="AllowRequest" Content="僅觀看" Margin="8,0"/>
+                      <Button x:Name="ControlAssist" Click="AllowRequest" Content="允許控制" Background="#2855DF" Foreground="White"/>
+                      <Button x:Name="BlockAssist" Click="RejectRequest" Content="封鎖" Background="Transparent" Padding="12,10"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="PolicyHint" Visibility="Collapsed" Foreground="#96441B" FontSize="13" Margin="0,8,0,0"/>
+                <TextBlock x:Name="AssistInfo" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                      <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <Button x:Name="AssistCancel" Content="取消請求" Click="CancelAssist" Visibility="Collapsed" Margin="0,10,0,0"/>
+                <Border x:Name="AssistFooter" BorderBrush="#DFE7F4" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,10,0,0">
+                  <TextBlock x:Name="ConnectionNote" Style="{StaticResource Note}" FontSize="13"/>
+                </Border>
+                <Button x:Name="ClearBlocks" Click="UnblockAssist" HorizontalAlignment="Left" Visibility="Collapsed" Padding="10,6" Margin="0,6,0,0"/>
+              </StackPanel>
+              <StackPanel x:Name="Organizer" Visibility="Collapsed" Margin="0,0,0,9">
+                <WrapPanel VerticalAlignment="Center">
+                  <Button x:Name="AllCards" Click="SelectCards" FontSize="14" Padding="11,6" Height="34" Margin="0,0,6,5"
+                          ToolTip="顯示所有卡片並清除分組篩選"/>
+                  <Button x:Name="Favorites" Click="SelectCards" FontSize="14" Padding="11,6" Height="34" Margin="0,0,12,5"
+                          ToolTip="只顯示我的最愛，再按一次取消篩選"/>
+                  <ComboBox x:Name="GroupFilter" SelectionChanged="SelectGroup" DisplayMemberPath="Name" SelectedValuePath="Id"
+                            Width="144" Height="34" Padding="8,4" Margin="0,0,5,5" FontSize="14" VerticalContentAlignment="Center"
+                            AutomationProperties.Name="篩選裝置分組" ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}"/>
+                  <Button x:Name="ManageGroups" Content="管理分組 ▾" Click="ShowGroups" FontSize="14" Padding="9,6"
+                          Height="34" Background="Transparent" Margin="0,0,0,5"/>
+                </WrapPanel>
+                <TextBlock x:Name="FilterHint" Visibility="Collapsed" Style="{StaticResource Note}" FontSize="14" Margin="0,5,0,3"
+                           AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <StackPanel x:Name="PersonalPages">
+              <StackPanel x:Name="WelcomePage" Visibility="Collapsed">
+                <TextBlock Text="歡迎使用 MyLink" Style="{StaticResource Title}"/>
+                <TextBlock Text="你已經在 Cloudflare 部署 MyLink 服務了嗎？" Style="{StaticResource Note}" Margin="0,0,0,22"/>
+                <Button x:Name="ExistingServiceButton" Style="{StaticResource StartChoice}" Click="Change"
+                        Content="已經部署" Tag="輸入已有的 MyLink 服務網址，登入或配對這台電腦。">
+                  <Button.Resources>
+                    <Geometry x:Key="ChoiceIcon">M3,4 H21 V17 H3 Z M12,17 V21 M7,21 H17 M8,10 L11,13 16,8</Geometry>
+                  </Button.Resources>
+                </Button>
+                <Button x:Name="NewServiceButton" Style="{StaticResource StartChoice}" Click="SetupClick"
+                        Content="尚未部署" Tag="開啟 Cloudflare 部署精靈，建立自己的 MyLink 服務。"
+                        Background="#E1F7F2" Foreground="#087C6D">
+                  <Button.Resources>
+                    <Geometry x:Key="ChoiceIcon">M6,19 A5,5 0 0 1 5,9 A7,7 0 0 1 18.5,8.5 A5.3,5.3 0 0 1 18,19 H6 M9,13 H15 M12,10 V16</Geometry>
+                  </Button.Resources>
+                </Button>
+                <Button x:Name="WelcomeGuestButton" Style="{StaticResource StartChoice}" Click="StartCollaboration"
+                        Content="我收到同事邀請" Tag="貼上邀請連結即可核對邀請，無須部署或登入。"
+                        Background="#F1ECFF" Foreground="#7351B5">
+                  <Button.Resources>
+                    <Geometry x:Key="ChoiceIcon">M2,5 H22 V19 H2 Z M2,6 L12,13 22,6</Geometry>
+                  </Button.Resources>
+                </Button>
+              </StackPanel>
+              <StackPanel x:Name="AddressPage" Visibility="Collapsed">
+                <DockPanel>
+                  <Button x:Name="WelcomeBackButton" DockPanel.Dock="Right" Content="返回" Click="BackToWelcome" Visibility="Collapsed"/>
+                  <TextBlock Text="設定個人網址" Style="{StaticResource Title}"/>
+                </DockPanel>
+                <TextBlock Style="{StaticResource Note}" Text="請貼上你的 MyLink 服務網址。檢查相容性時不會送出登入資料。"/>
+                <TextBlock Style="{StaticResource Label}" Text="MyLink 服務網址"/>
+                <TextBox x:Name="AddressBox" AutomationProperties.Name="MyLink 服務網址" MaxLength="200" FontFamily="Consolas" FontSize="16"/>
+                <TextBlock FontSize="13" Text="例如 https://mylink.name.workers.dev" Foreground="{StaticResource Quiet}" Margin="0,7,0,18"/>
+                <Button x:Name="InspectButton" Content="檢查網址   →" Style="{StaticResource Primary}" Click="CheckAddress"/>
+                <Button x:Name="ResumeButton" Content="返回原服務" Margin="0,10,0,0" Click="Resume" Visibility="Collapsed"/>
+                <Button x:Name="GuestButton" Content="我收到同事邀請" Margin="0,10,0,0" Click="StartCollaboration"/>
+                <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+                  <StackPanel>
+                    <TextBlock Text="還沒有網址？" FontWeight="Bold" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="SetupNote" Style="{StaticResource Note}" Text="要建立個人服務，請使用 MyLink 完整安裝檔。收到同事邀請可直接使用邀請連結。"/>
+                    <Button x:Name="SetupButton" Content="開啟 Cloudflare 部署精靈" Click="SetupClick" Visibility="Collapsed" Margin="0,12,0,0"/>
+                  </StackPanel>
+                </Border>
+                <Button x:Name="ForgetButton" Click="Forget" Content="清除此電腦的設定" Visibility="Collapsed" Background="Transparent" Margin="0,12,0,0"/>
+              </StackPanel>
+              <StackPanel x:Name="CollabPage" Visibility="Collapsed">
+                <DockPanel>
+                  <Button x:Name="ReturnButton" DockPanel.Dock="Right" Content="返回" Click="ReturnFromCollaboration"/>
+                  <TextBlock Text="同事協作" Style="{StaticResource Title}"/>
+                </DockPanel>
+                <TextBlock Text="一對一邀請，五分鐘內有效。雙方只核對協作意願，不會加入私人裝置、傳送檔案或開放畫面與鍵鼠。" Style="{StaticResource Note}" Margin="0,10,0,12"/>
+                <WrapPanel x:Name="CollabModes">
+                  <RadioButton x:Name="SendOption" GroupName="direction" Content="邀請同事" Checked="CollabModeChanged" Margin="0,0,22,0"/>
+                  <RadioButton x:Name="ReceiveOption" GroupName="direction" Content="我收到邀請" Checked="CollabModeChanged"/>
+                </WrapPanel>
+                <StackPanel x:Name="NewInvite">
+                  <TextBlock Text="這次想做什麼？" Style="{StaticResource Label}"/>
+                  <WrapPanel>
+                    <RadioButton x:Name="FilePurpose" Content="只傳檔案" IsChecked="True" Margin="0,0,22,0"/>
+                    <RadioButton x:Name="HelpPurpose" Content="請求協助"/>
+                  </WrapPanel>
+                </StackPanel>
+                <StackPanel x:Name="ReceivedInvite" Visibility="Collapsed">
+                  <TextBlock Text="完整邀請連結" Style="{StaticResource Label}"/>
+                  <TextBox x:Name="InviteBox" TextWrapping="Wrap" IsUndoEnabled="False" MaxLength="320" MinHeight="62" AutomationProperties.Name="完整邀請連結"/>
+                  <TextBlock Text="先確認連結來自本人。檢查時會聯絡邀請方的服務，不會傳送私人登入資料。" Style="{StaticResource Note}" Margin="0,8"/>
+                  <Button x:Name="PreviewButton" Content="檢查邀請" Click="PreviewInvitation" Style="{StaticResource Primary}"/>
+                </StackPanel>
+                <Border x:Name="CollabInfo" Style="{StaticResource Card}" Visibility="Collapsed">
+                  <StackPanel>
+                    <DockPanel>
+                      <TextBlock x:Name="InviteClock" DockPanel.Dock="Right" Foreground="{StaticResource Quiet}"/>
+                      <TextBlock x:Name="InvitePurpose" FontWeight="Bold" Foreground="#2148BB"/>
+                    </DockPanel>
+                    <TextBlock x:Name="InviteAddress" Style="{StaticResource Note}" FontSize="13" Margin="0,5"/>
+                    <TextBlock x:Name="InviteParties" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="CheckDigits" FontFamily="Consolas" FontWeight="Bold" FontSize="30" Foreground="#2148BB" Margin="0,8,0,0"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock x:Name="InviteStatus" Style="{StaticResource Note}" Margin="0,10,0,6"/>
+                <StackPanel x:Name="AliasForm">
+                  <TextBlock Text="本次稱呼與裝置別名，例如「林老師・教室筆電」" Style="{StaticResource Label}"/>
+                  <TextBox x:Name="AliasBox" MaxLength="32" AutomationProperties.Name="本次稱呼與裝置別名"/>
+                  <Button x:Name="SendButton" Margin="0,12,0,0" Click="SubmitInvitation" Style="{StaticResource Primary}"/>
+                </StackPanel>
+                <StackPanel x:Name="ShareInvitation" Visibility="Collapsed">
+                  <TextBox x:Name="ShareLink" IsUndoEnabled="False" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="14"/>
+                  <Button Content="複製邀請" Click="CopyInvitation" Margin="0,10,0,0"/>
+                </StackPanel>
+                <Button x:Name="MatchButton" Content="核對相符，我同意" Click="Match" Style="{StaticResource Primary}" Visibility="Collapsed" Margin="0,8,0,0"/>
+                <Button x:Name="EndButton" Click="EndCollaboration" Foreground="#A13948" Background="Transparent" Margin="0,8,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+              <StackPanel x:Name="AuthPage" Visibility="Collapsed">
+                <TextBlock Text="加入個人服務" Style="{StaticResource Title}"/>
+                <Border Style="{StaticResource Card}" Margin="0,0,0,12" Padding="14,10">
+                  <StackPanel>
+                    <TextBlock x:Name="VerifiedUrl" Foreground="#1445AC" FontWeight="SemiBold"/>
+                  </StackPanel>
+                </Border>
+                <CheckBox x:Name="Confirm" Content="這是我自己的 MyLink 服務網址" Margin="0,0,0,14" Checked="CanEnter" Unchecked="CanEnter"/>
+                <WrapPanel>
+                  <RadioButton x:Name="EmailOption" Content="Email 登入" Visibility="Collapsed" Margin="0,0,18,0" Checked="ModeChanged"/>
+                  <RadioButton x:Name="JoinOption" Content="備用配對" Margin="0,0,18,0" Checked="ModeChanged"/>
+                  <RadioButton x:Name="LoginOption" Content="管理者登入" Margin="0,0,18,0" Checked="ModeChanged"/>
+                  <RadioButton x:Name="CreateOption" Content="首次啟用" Checked="ModeChanged"/>
+                </WrapPanel>
+                <StackPanel x:Name="WorkspaceField" Visibility="Collapsed">
+                  <TextBlock Text="帳號名稱" Style="{StaticResource Label}"/>
+                  <TextBox x:Name="WorkspaceBox" MaxLength="32" AutomationProperties.Name="帳號名稱"/>
+                </StackPanel>
+                <TextBlock Text="這台電腦的名稱" Style="{StaticResource Label}"/>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" x:Name="Laptop" Content="筆記型電腦" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                  <TextBox x:Name="DeviceBox" AutomationProperties.Name="電腦名稱" MaxLength="32"/>
+                </DockPanel>
+                <TextBlock x:Name="SecretLabel" Style="{StaticResource Label}"/>
+                <TextBox x:Name="EmailBox" Visibility="Collapsed" MaxLength="254" AutomationProperties.Name="Cloudflare 登入 Email"/>
+                <PasswordBox x:Name="SecretBox" MaxLength="80" AutomationProperties.LabeledBy="{Binding ElementName=SecretLabel}"/>
+                <TextBlock x:Name="Hint" Style="{StaticResource Note}" FontSize="13" Margin="0,6,0,14"/>
+                <DockPanel>
+                  <Button x:Name="BackButton" Content="返回設定" Margin="0,0,10,0" Click="Change"/>
+                  <Button x:Name="EnterButton" Style="{StaticResource Primary}" Click="SignIn" IsEnabled="False"/>
+                </DockPanel>
+                <Button Content="我收到同事邀請" Click="StartCollaboration" Background="Transparent" Margin="0,8,0,0"/>
+              </StackPanel>
+              <StackPanel x:Name="KeyPage" Visibility="Collapsed">
+                <TextBlock Text="保存管理者登入金鑰" Style="{StaticResource Title}"/>
+                <TextBlock Style="{StaticResource Note}" Text="這組金鑰只顯示一次。請存入密碼管理器，日後重新登入會用到。在其他電腦可使用同一個 Email 登入。"/>
+                <TextBox x:Name="OwnerKey" Margin="0,22,0,12" IsReadOnly="True" IsUndoEnabled="False" TextWrapping="Wrap" FontFamily="Consolas" FontSize="18"/>
+                <Button Content="複製金鑰" Click="CopyKey"/>
+                <Button x:Name="SavedKeyButton" Content="我已妥善保存" Margin="0,20,0,0" Style="{StaticResource Primary}" Click="Acknowledge"/>
+              </StackPanel>
+              <StackPanel x:Name="DevicesPage" Visibility="Collapsed">
+                <DockPanel>
+                  <Button x:Name="PairButton" DockPanel.Dock="Right" VerticalAlignment="Center" Click="Pair" Content="備用配對碼"/>
+                  <WrapPanel VerticalAlignment="Center">
+                    <TextBlock FontWeight="Bold" FontSize="24" Text="我的裝置" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="Summary" VerticalAlignment="Center" Style="{StaticResource Note}" FontSize="13"/>
+                  </WrapPanel>
+                </DockPanel>
+                <TextBlock x:Name="DesktopTip" Style="{StaticResource Note}" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <WrapPanel x:Name="IdleOptions" Visibility="Collapsed" Margin="0,7,0,3"
+                           ToolTip="設定本機被控制時的閒置期限。操作鍵鼠或播放影片會重新計時，請在分享前儲存。">
+                  <TextBlock Text="本機被控制時，閒置" VerticalAlignment="Center"/>
+                  <TextBox x:Name="IdleMinutesBox" Width="65" Margin="7,0" TextAlignment="Center" Padding="5,4"
+                           AutomationProperties.Name="閒置分鐘數" ToolTip="請輸入 1 到 1440 的整數"/>
+                  <TextBlock Text="分鐘後斷線" VerticalAlignment="Center"/>
+                  <CheckBox x:Name="NeverIdle" Content="永不斷線" VerticalAlignment="Center" Margin="16,0,12,0"
+                            ToolTip="不因閒置中斷。手動停止、鎖定和登入到期仍會結束連線。"
+                            Checked="ChangeIdleMode" Unchecked="ChangeIdleMode"/>
+                  <Button x:Name="SaveIdleButton" Content="儲存" Click="SaveIdle" Padding="13,5"/>
+                  <Button Content="取消" Click="HideIdle" Padding="10,5" Background="Transparent"/>
+                </WrapPanel>
+                <Border x:Name="PairCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                  <StackPanel>
+                    <TextBlock Text="在自己的另一台電腦輸入相同網址與配對碼。請勿將配對碼提供給同事。" Style="{StaticResource Note}"/>
+                    <TextBlock x:Name="PairText" FontFamily="Consolas" FontSize="22" Foreground="{StaticResource Blue}" Margin="0,10"/>
+                    <WrapPanel>
+                      <Button Content="複製配對碼" Click="CopyPair" Background="White"/>
+                      <Button Content="取消配對" Click="CancelPair" Background="Transparent"/>
+                      <TextBlock x:Name="Countdown" VerticalAlignment="Center" FontSize="13" Margin="4,0"/>
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+                <StackPanel x:Name="RenameForm" Visibility="Collapsed">
+                  <TextBlock Text="修改本機名稱" Style="{StaticResource Label}"/>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="取消" Click="CancelRename" Margin="6,0,0,0"/>
+                    <Button x:Name="SaveNameButton" DockPanel.Dock="Right" Content="儲存" Click="SaveName" Margin="6,0,0,0"/>
+                    <TextBox x:Name="RenameBox" MaxLength="32"/>
+                  </DockPanel>
+                </StackPanel>
+                <ItemsControl x:Name="Rows" Margin="0,15,-10,0" ItemsPanel="{StaticResource CardPanel}" ItemTemplate="{StaticResource ComputerCard}"/>
+              </StackPanel>
+              </StackPanel>
+              <StackPanel x:Name="RecentSection" Visibility="Collapsed" Margin="0,18,0,0">
+                <TextBlock x:Name="RecentTitle" Text="最近連線" FontWeight="Bold" FontSize="19"/>
+                <TextBlock x:Name="RecentHint" Style="{StaticResource Note}" FontSize="13" Margin="0,3,0,10"/>
+                <ItemsControl x:Name="RecentRows" Margin="0,0,-10,0" ItemsPanel="{StaticResource CardPanel}" ItemTemplate="{StaticResource ComputerCard}"/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+  <Grid x:Name="FeatureMenu" Visibility="Collapsed" Background="#55142746" PreviewKeyDown="FeatureKey"
+        KeyboardNavigation.TabNavigation="Cycle">
+    <Border CornerRadius="16" Background="White" BorderBrush="#D6E1F2" BorderThickness="1"
+            Width="448" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16">
+      <DockPanel Margin="22,16,16,18">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,6,12">
+          <Button x:Name="CloseMenu" DockPanel.Dock="Right" Click="CloseFeatures" Padding="10,7"
+                  AutomationProperties.Name="關閉功能表" FontFamily="Segoe MDL2 Assets" Content="&#xE711;"/>
+          <TextBlock Text="功能表" FontSize="21" FontWeight="Bold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <ScrollViewer x:Name="FeatureScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,6,0">
+            <Button x:Name="OpenSafety" Click="OpenSecurity" Content="安全性與使用紀錄    ›" Margin="0,0,0,12"/>
+            <CheckBox x:Name="AutoStart" Content="登入 Windows 時自動啟動" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
+            <TextBlock Style="{StaticResource Note}" FontSize="13" Text="只套用到目前帳戶。若 Windows 已停用，請到「設定 → 應用程式 → 啟動」開啟。"/>
+            <CheckBox x:Name="StartInTray" Content="啟動時縮小至通知區" Click="ChangeLaunchSetting" Margin="0,6,0,0" Style="{StaticResource Switch}"/>
+            <TextBlock Style="{StaticResource Note}" FontSize="13" Text="手動開啟也適用。按通知區圖示或再次開啟 MyLink 即可還原。"/>
+            <TextBlock x:Name="LaunchNotice" Visibility="Collapsed" Foreground="#A33A35" FontSize="13" Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
+            <Border Height="1" Background="#E2EAF5" Margin="0,12,0,8"/>
+            <CheckBox x:Name="IdFeature" Content="ID 連線" Style="{StaticResource Switch}" Click="FeatureClick"/>
+            <TextBlock Style="{StaticResource Note}" FontSize="13" Text="透過 ID 中心連線。關閉後會暫停 ID 請求和無人值守。"/>
+            <Border Height="1" Background="#E2EAF5" Margin="0,12,0,8"/>
+            <CheckBox x:Name="IpFeature" Content="IP 直連" Style="{StaticResource Switch}" Click="FeatureClick"/>
+            <TextBlock Style="{StaticResource Note}" FontSize="13" Text="直接連到私有 IPv4 位址，可離線使用。關閉會停止接收並清除本機的 IP 直連密碼。"/>
+            <Border x:Name="IpOptions" Background="#F3F7FD" CornerRadius="12" Padding="14" Margin="0,12,0,0">
+              <StackPanel>
+                <CheckBox x:Name="ReceiveIp" Content="允許他人連入本機" Style="{StaticResource Switch}" Click="ReceiveIpClick"/>
+                <TextBlock x:Name="ListenerInfo" Style="{StaticResource Note}" FontSize="13" Margin="0,3,0,6"/>
+                <DockPanel x:Name="IpAddresses" Margin="0,3,0,6">
+                  <Button DockPanel.Dock="Right" Content="複製" Click="CopyIp" Padding="10,6" FontSize="13" Background="White" Margin="8,0,0,0"/>
+                  <ComboBox x:Name="IpList" Padding="6,4" FontFamily="Consolas" AutomationProperties.Name="本機連線位址"/>
+                </DockPanel>
+                <Button x:Name="EditIp" Click="EditIpClick" Content="變更密碼或連接埠" FontSize="14" Padding="10,8" Background="White"/>
+                <StackPanel x:Name="IpSetup" Visibility="Collapsed">
+                  <TextBlock FontWeight="SemiBold" Text="IP 直連專用密碼" Margin="0,6,0,4"/>
+                  <TextBlock Style="{StaticResource Note}" Text="至少 8 碼，含大寫英文字母和符號。知道密碼即可直接控制本機、分享系統聲音及使用剪貼簿。" FontSize="13"/>
+                  <PasswordBox x:Name="NewIpPassword" MaxLength="256" Margin="0,6" AutomationProperties.Name="IP 直連專用密碼"/>
+                  <TextBlock Text="再次輸入密碼" FontSize="14"/>
+                  <PasswordBox x:Name="RepeatIpPassword" MaxLength="256" Margin="0,4,0,8" AutomationProperties.Name="確認 IP 直連密碼"/>
+                  <DockPanel>
+                    <TextBox x:Name="IpPort" DockPanel.Dock="Right" Width="94" MaxLength="5" FontFamily="Consolas" AutomationProperties.Name="TCP 連接埠"/>
+                    <TextBlock Text="TCP 連接埠" VerticalAlignment="Center" FontSize="14"/>
+                  </DockPanel>
+                  <WrapPanel Margin="0,12,0,0">
+                    <Button x:Name="SaveIp" Content="儲存並接收" Click="SaveIpClick" Style="{StaticResource Primary}" Padding="14,8"/>
+                    <Button x:Name="CancelIpSetup" Content="取消" Click="CancelIpClick" Margin="8,0,0,0" Padding="14,8" Background="White"/>
+                  </WrapPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="FeatureStatus" Foreground="#A33A35" AutomationProperties.LiveSetting="Polite" FontSize="14" Margin="0,8,0,0">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                  <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Grid>
+  <Grid x:Name="SecurityPanel" Visibility="Collapsed" Background="#66132849"
+        KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="SecurityKey">
+    <Border Background="White" CornerRadius="18" Margin="22" MaxWidth="846" MaxHeight="626" Padding="24,19">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top">
+          <Button x:Name="ExitSecurity" DockPanel.Dock="Right" Content="完成" Click="CloseSecurity" Padding="18,8"/>
+          <TextBlock Text="安全性與使用紀錄" FontSize="23" FontWeight="Bold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,16,0,16">
+          <Button x:Name="PolicyTab" Content="分享權限" Click="SecurityTab"/>
+          <Button x:Name="CodeTab" Content="一次性密碼" Click="SecurityTab" Margin="7,0,0,0"/>
+          <Button x:Name="TrustTab" Content="已信任裝置" Click="SecurityTab" Margin="7,0,0,0"/>
+          <Button x:Name="HistoryTab" Content="連線歷程" Click="SecurityTab" Margin="7,0,0,0"/>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+          <Button DockPanel.Dock="Right" x:Name="ConfirmSecurity" Foreground="#B22736" Visibility="Collapsed" Content="確認清除" Click="ConfirmClear"/>
+          <TextBlock x:Name="SafetyStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Note}" FontSize="13" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid>
+          <ScrollViewer x:Name="PolicyPage" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,10,0">
+              <TextBlock Style="{StaticResource Note}" Text="此電腦被連入時，ID、IP 和管理模式都遵守以下限制。變更會自動儲存。"/>
+              <Border Background="#EFF4FF" CornerRadius="12" Padding="18,11" Margin="0,14,0,0">
+                <StackPanel>
+                  <CheckBox x:Name="ShareScreen" Content="允許觀看本機畫面" Style="{StaticResource Switch}" Click="SetPolicy"/>
+                  <TextBlock Style="{StaticResource Note}" FontSize="13" Text="關閉後拒絕所有遠端桌面連入，仍可連到其他電腦。"/>
+                </StackPanel>
+              </Border>
+              <StackPanel x:Name="ScreenOptions" Margin="18,4">
+                <CheckBox x:Name="ShareInput" Content="允許鍵盤與滑鼠操作" Margin="0,10" Style="{StaticResource Switch}" Click="SetPolicy"/>
+                <CheckBox x:Name="ShareAudio" Content="允許分享系統聲音" Style="{StaticResource Switch}" Click="SetPolicy"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Text="一般 ID 請求與僅觀看不分享聲音。不擷取麥克風。"/>
+                <Border Height="1" Background="#E2EAF5" Margin="0,14,0,8"/>
+                <StackPanel x:Name="ClipboardOptions">
+                  <CheckBox x:Name="ShareText" Content="雙向複製文字" Style="{StaticResource Switch}" Click="SetPolicy"/>
+                  <CheckBox x:Name="ShareImport" Content="允許傳入檔案與資料夾到本機" Style="{StaticResource Switch}" Click="SetPolicy" Margin="0,10"/>
+                  <CheckBox x:Name="ShareExport" Content="允許從本機取出檔案與資料夾" Style="{StaticResource Switch}" Click="SetPolicy"/>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,8,0,0" Text="複製與傳檔需要鍵鼠權限。以上限制只適用於 MyLink 內建功能，遠端操作者仍能使用本機其他程式。"/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+          <ScrollViewer x:Name="CodePage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock Style="{StaticResource Note}" Text="請將本機 ID 和一次性密碼交給已核對身分的協助者。對方勾選「使用密碼連線」即可連入，不需再次確認。"/>
+              <Border Background="#EFF4FF" CornerRadius="14" Padding="20" Margin="0,16">
+                <StackPanel HorizontalAlignment="Center">
+                  <TextBlock x:Name="CodeDevice" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="CodeText" FontSize="30" Margin="0,10" FontFamily="Consolas" FontWeight="Bold" Foreground="#2249BD" HorizontalAlignment="Center"/>
+                  <TextBlock x:Name="CodeNote" Style="{StaticResource Note}" FontSize="14" HorizontalAlignment="Center"/>
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                    <Button x:Name="CreateCode" Click="MakeCode" Content="產生一次性密碼" Style="{StaticResource Primary}"/>
+                    <Button x:Name="RevokeCode" Click="CancelCode" Content="立即作廢" Margin="8,0,0,0" Background="White" Foreground="#AC2636"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <TextBlock Style="{StaticResource Note}" Text="有效 10 分鐘，首次驗證成功即作廢。有效期間暫停原 ID 無人值守密碼。關閉程式或暫停接收也會作廢。"/>
+              <TextBlock Style="{StaticResource Note}" Text="按「完成」返回首頁後即可接收連線。已啟用的信任清單與本機分享權限仍然適用。" Margin="0,10,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
+          <ScrollViewer x:Name="TrustPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="0,0,12,0">
+              <CheckBox x:Name="TrustedOnly" Content="只接受已信任 ID 連入" Style="{StaticResource Switch}" Click="SetPolicy"/>
+              <TextBlock Style="{StaticResource Note}" FontSize="13" Text="仍需本人同意或密碼驗證，封鎖優先。清單空白時開啟會拒絕所有 ID 連入。IP 與管理模式各自驗證。"/>
+              <Grid Margin="0,12,0,8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="TrustId" MaxLength="15" Margin="0,0,8,0" AutomationProperties.Name="要信任的九位數 ID" FontFamily="Consolas"/>
+                <Button Grid.Column="1" Margin="0,0,20,0" Content="加入信任" x:Name="TrustAdd" Click="TrustChange"/>
+                <ComboBox Grid.Column="2" x:Name="TrustList" Margin="0,0,8,0" AutomationProperties.Name="已信任 ID"/>
+                <Button Grid.Column="3" x:Name="TrustRemove" Content="移除信任" Click="TrustChange"/>
+              </Grid>
+              <TextBlock x:Name="TrustSummary" Style="{StaticResource Note}" FontSize="13"/>
+              <Border Height="1" Background="#E2EAF5" Margin="0,18"/>
+              <TextBlock FontWeight="Bold" FontSize="17" Text="這台電腦記住的密碼"/>
+              <TextBlock Style="{StaticResource Note}" FontSize="13" Text="包括已停用連線方式的 ID 與 IP。忘記密碼會保留卡片、分組與別名，不變更本機接收密碼。"/>
+              <DockPanel Margin="0,12,0,0">
+                <Button DockPanel.Dock="Right" Content="忘記此筆" x:Name="ForgetOne" Click="RemovePassword"/>
+                <ComboBox x:Name="SavedDevices" Margin="0,0,10,0" DisplayMemberPath="Label" AutomationProperties.Name="已記住密碼的裝置"/>
+              </DockPanel>
+              <Button x:Name="ForgetAll" HorizontalAlignment="Left" Content="清除所有已記住的密碼" Foreground="#AC2636" Margin="0,14,0,0" Click="AskClear"/>
+            </StackPanel>
+          </ScrollViewer>
+          <DockPanel x:Name="HistoryPage" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+              <Button x:Name="EraseLog" Content="清除歷程" DockPanel.Dock="Right" Foreground="#AC2636" Click="AskClear"/>
+              <ComboBox x:Name="DirectionFilter" DockPanel.Dock="Left" SelectedIndex="0" SelectionChanged="FilterLog" Width="112" AutomationProperties.Name="連線方向">
+                <ComboBoxItem Content="全部方向"/><ComboBoxItem Content="連入"/><ComboBoxItem Content="連出"/>
+              </ComboBox>
+              <TextBlock x:Name="LogCount" Style="{StaticResource Note}" FontSize="14" Margin="12,0" VerticalAlignment="Center"/>
+            </DockPanel>
+            <DataGrid x:Name="HistoryRows" IsReadOnly="True" CanUserAddRows="False" CanUserResizeRows="False" CanUserReorderColumns="False"
+                      AutoGenerateColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DFE7F4"
+                      BorderBrush="#D6E1F2" Background="White" RowHeight="41" ColumnHeaderHeight="35" AlternatingRowBackground="#F5F8FF"
+                      FontSize="13" Foreground="#172E53" ClipboardCopyMode="None" AutomationProperties.Name="連線歷程">
+              <DataGrid.Resources>
+                <Style TargetType="DataGridCell">
+                  <Setter Property="VerticalContentAlignment" Value="Center"/>
+                  <Setter Property="Template">
+                    <Setter.Value><ControlTemplate TargetType="DataGridCell">
+                      <Border Background="{TemplateBinding Background}" Padding="6,0">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                      </Border>
+                    </ControlTemplate></Setter.Value>
+                  </Setter>
+                </Style>
+              </DataGrid.Resources>
+              <DataGrid.Columns>
+                <DataGridTextColumn Header=" 開始時間" Binding="{Binding Time}" Width="148" SortMemberPath="Started"/>
+                <DataGridTextColumn Header=" 方向" Binding="{Binding Direction}" Width="50"/>
+                <DataGridTextColumn Header=" 對方裝置" Binding="{Binding Peer}" Width="*" MinWidth="130"/>
+                <DataGridTextColumn Header=" 方式" Binding="{Binding Mode}" Width="106"/>
+                <DataGridTextColumn Header=" 時長" Binding="{Binding Duration}" Width="76" SortMemberPath="Seconds"/>
+                <DataGridTextColumn Header=" 結果" Binding="{Binding Result}" Width="127"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </DockPanel>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </Grid>
+  </Grid>
+</Window>
