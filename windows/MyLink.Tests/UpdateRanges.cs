@@ -53,7 +53,7 @@ internal static partial class Program
     private static async Task TestDownloads()
     {
         const int block = UpdateCache.BlockSize;
-        const string url = "https://github.com/ilovecoollin/MyLink/releases/download/v0.2.40/MyLink-Setup-0.2.40-win-x64.exe";
+        const string url = "https://github.com/coollinyoung/MyLink/releases/download/v0.2.40/MyLink-Setup-0.2.40-win-x64.exe";
         var dir = Directory.CreateTempSubdirectory("MyLinkRanges-");
         var data = new byte[9 * block + 8471];
         new Random(40).NextBytes(data);

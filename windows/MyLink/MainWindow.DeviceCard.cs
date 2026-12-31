@@ -13,7 +13,7 @@ public partial class MainWindow
     }
 
     internal sealed class DeviceCard(Device device, bool local, bool owner, bool synced, string? pending, string? nickname,
-        CardTag? tag = null, string? groupTitle = null)
+        CardTag? tag = null, string? groupTitle = null, bool hasSavedPassword = false)
         : INotifyPropertyChanged
     {
         public Device Device { get; private set; } = device;
@@ -25,28 +25,33 @@ public partial class MainWindow
         public string Original { get; private set; } = local ? pending ?? device.Name : device.Name;
         public string? Nickname { get; private set; } = nickname;
         public string Title => Nickname ?? Original;
-        public string Marker => local ? "本機" : "";
+        public string Marker => local ? "本機" : (!Device.Online && HasSavedPassword ? "已記密碼" : "");
         public string Subtitle => Nickname != null ? Original :
             (Device.Owner ? "管理者" : Device.Kind == "laptop" ? "筆記型電腦" : "桌上型電腦");
         private string quality = Quality(device, synced);
-        public string Detail => $"{Original}  ·  {Number}\n{quality}" + (CanConnect ? "  ·  雙擊連線" : "");
+        public bool HasSavedPassword { get; private set; } = hasSavedPassword;
+        public string Detail => !local && !Device.Online && HasSavedPassword
+            ? $"{Original}  ·  {Number}\n{quality}  ·  已記住無人值守密碼  ·  雙擊直接連入"
+            : $"{Original}  ·  {Number}\n{quality}" + (CanConnect ? "  ·  雙擊連線" : "");
         public string Color { get; private set; } = Lamp(device, synced);
         public string Number => AssistIdentity.Valid(Device.AssistId)
             ? "ID " + AssistIdentity.Format(Device.AssistId!) : "ID 等待同步";
         public string Label => Number;
         public string Tile => local ? "#365CCA" : CardColor(Device.AssistId ?? Device.Id.ToString("N"));
-        public bool CanConnect { get; private set; } = !local && synced && device.Online;
+        public bool CanConnect { get; private set; } = !local && ((synced && device.Online) || hasSavedPassword);
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        internal void Update(Device next, bool connected, string? pendingName, string? alias)
+        internal void Update(Device next, bool connected, string? pendingName, string? alias, bool savedPassword = false)
         {
             var original = local ? pendingName ?? next.Name : next.Name;
             var detail = Quality(next, connected);
             var color = Lamp(next, connected);
-            if (Device == next && Original == original && quality == detail && Color == color && Nickname == alias) return;
+            if (Device == next && Original == original && quality == detail && Color == color &&
+                Nickname == alias && HasSavedPassword == savedPassword) return;
             Device = next;
-            CanConnect = !local && connected && next.Online;
+            HasSavedPassword = savedPassword;
+            CanConnect = !local && ((connected && next.Online) || savedPassword);
             Original = original;
             Nickname = alias;
             quality = detail;

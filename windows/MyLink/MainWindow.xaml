@@ -728,6 +728,23 @@
             <TextBlock Style="{StaticResource Note}" FontSize="13" Text="手動開啟也適用。按通知區圖示或再次開啟 MyLink 即可還原。"/>
             <TextBlock x:Name="LaunchNotice" Visibility="Collapsed" Foreground="#A33A35" FontSize="13" Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
             <Border Height="1" Background="#E2EAF5" Margin="0,12,0,8"/>
+            <Border Background="#F3F7FD" CornerRadius="12" Padding="14" Margin="0,4,0,4">
+              <StackPanel>
+                <TextBlock Text="系統服務（登入前無人值守）" FontWeight="Bold" FontSize="15"/>
+                <TextBlock Style="{StaticResource Note}" FontSize="12" Margin="0,4,0,6" Text="啟用後於 Windows 登入前自動以原九位數 ID 待命，僅允許已信任 ID 並通過無人值守密碼驗證後，於原生畫面完成 Windows 登入並無縫銜接桌面。預設關閉。"/>
+                <TextBlock x:Name="ServiceStateText" FontWeight="SemiBold" FontSize="13" Foreground="#1F4796" Text="服務狀態：未啟用"/>
+                <TextBlock x:Name="ServiceDetailText" Style="{StaticResource Note}" FontSize="12" Margin="0,4,0,6"/>
+                <CheckBox x:Name="ServiceCloudflareTrust" Content="同時核對 Cloudflare 個人服務已核准裝置" Click="ServiceCloudflareTrustClick" Margin="0,2,0,8" FontSize="13"
+                          ToolTip="若已登入個人服務，登入前會同時核對對方是否為個人服務內已核准的裝置。"/>
+                <WrapPanel>
+                  <Button x:Name="EnableServiceButton" Click="EnableServiceClick" Content="啟用服務模式（需系統管理員）" Style="{StaticResource Primary}" Padding="12,7" FontSize="13"/>
+                  <Button x:Name="UpdateServiceButton" Click="UpdateServiceClick" Content="同步設定至服務" Padding="12,7" FontSize="13" Background="White" Margin="0,0,8,0" Visibility="Collapsed"/>
+                  <Button x:Name="DisableServiceButton" Click="DisableServiceClick" Content="停用並移除服務" Foreground="#AE2733" Background="#FFF1F0" Padding="12,7" FontSize="13" Visibility="Collapsed"/>
+                </WrapPanel>
+                <TextBlock x:Name="ServiceNotice" Visibility="Collapsed" Foreground="#A33A35" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
+            <Border Height="1" Background="#E2EAF5" Margin="0,12,0,8"/>
             <CheckBox x:Name="IdFeature" Content="ID 連線" Style="{StaticResource Switch}" Click="FeatureClick"/>
             <TextBlock Style="{StaticResource Note}" FontSize="13" Text="透過 ID 中心連線。關閉後會暫停 ID 請求和無人值守。"/>
             <Border Height="1" Background="#E2EAF5" Margin="0,12,0,8"/>

@@ -38,6 +38,7 @@ public partial class MainWindow
             RecentSection.Visibility = Visibility.Visible;
         }
         RefreshOrganizer();
+        if (directory != null && DevicesPage.IsVisible) RenderRows(directory.Devices);
     }
 
     private void OpenRecent(object sender)

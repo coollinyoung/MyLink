@@ -26,7 +26,7 @@ Var TestMode
 Var DesktopLink
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "安裝 MyLink Personal"
-!define MUI_WELCOMEPAGE_TEXT "按「安裝」將 MyLink 安裝在目前的 Windows 使用者帳戶。$\r$\n$\r$\n第一次開啟時，可選擇登入已有的服務、建立個人服務或接受同事邀請。"
+!define MUI_WELCOMEPAGE_TEXT "按「安裝」將 MyLink 安裝在目前的 Windows 使用者帳戶，並自動安裝 MyLink 系統服務（安裝過程會請求一次系統管理員授權）。$\r$\n$\r$\n第一次開啟時，可選擇登入已有的服務、建立個人服務或使用 ID 連線。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MyLink 已安裝完成"
@@ -115,6 +115,9 @@ Section "MyLink Windows 用戶端"
   File "${STAGE}\Graphics-LICENSE.txt"
   File "${STAGE}\Audio-LICENSE.txt"
   File "${STAGE}\dotnet-*.txt"
+  ${If} $TestMode != "1"
+    ExecWait '"$INSTDIR\MyLink.exe" --service-install-at-setup' $0
+  ${EndIf}
   ${If} $PrepareWizard == "1"
     ClearErrors
     ExecWait '"$INSTDIR\MyLink.exe" --prepare-wizard' $0
@@ -128,15 +131,15 @@ SectionEnd
 
 Section -Finish
   SetOutPath "$INSTDIR"
-  ; Keep the wizard's removal manifest once it understands the login shortcut.
-  ; v0.2.47 is the first compatible uninstaller (47 << 16).
+  ; Keep the wizard's removal manifest once it understands service cleanup too.
+  ; v0.2.48 is the first compatible uninstaller (48 << 16 = 3145728).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 3080192
+  ${OrIf} $1 < 3145728
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation
@@ -332,6 +335,9 @@ Section "Uninstall"
   ${EndIf}
   !insertmacro RemoveShortcut "--startup"
   ${If} $TestMode != "1"
+    IfFileExists "$INSTDIR\MyLink.exe" 0 skipServiceCleanup
+    ExecWait '"$INSTDIR\MyLink.exe" --service-uninstall-if-present' $0
+    skipServiceCleanup:
     Delete "$SMPROGRAMS\${APP}.lnk"
     DeleteRegKey HKCU "${UNKEY}"
   ${EndIf}

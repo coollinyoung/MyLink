@@ -31,6 +31,7 @@ internal static partial class Program
                 else if (args is ["--cards"]) CardLayouts();
                 else if (args is ["--startup"]) await StartupTest();
                 else if (args is ["--security"]) LocalSecurityTest();
+                else if (args is ["--service-tests"]) await ServiceTests();
                 else if (args is ["--groups"]) await TestGroups();
                 else if (args is ["--list"]) TransferLayout();
                 else if (args is ["--ip"]) await IpDirect();
@@ -345,7 +346,7 @@ internal static partial class Program
         var bytes = new byte[]{1,2,3};
         var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         const string name="MyLink-Setup-0.2.0-win-x64.exe";
-        const string url="https://github.com/ilovecoollin/MyLink/releases/download/v0.2.0/"+name;
+        const string url="https://github.com/coollinyoung/MyLink/releases/download/v0.2.0/"+name;
         JsonElement Release(string location=url,bool prerelease=false) => JsonSerializer.SerializeToElement(new {
             draft=false,prerelease,tag_name="v0.2.0",
             assets=new[]{new {name,state="uploaded",size=3,digest,browser_download_url=location}}

@@ -29,9 +29,9 @@ public partial class MainWindow
             !CanAssist ? "等待連線" : QuickIdentity.Locked ? "暫時鎖定" : "已開啟");
         EditAccess.Content = enabled ? "更改密碼" : "設定密碼";
         EditAccess.Visibility = VisibleIf(!EditingAccess);
-        EditAccess.IsEnabled = CanAssist && free && !QuickIdentity.Paused && assist!.SupportsAccess;
+        EditAccess.IsEnabled = CanAssist && free && !QuickIdentity.Paused && SupportsAssistAccess;
         SaveAccess.Content = enabled ? "更新密碼" : "啟用無人值守";
-        SaveAccess.IsEnabled = CanAssist && !QuickIdentity.Paused && assist!.SupportsAccess;
+        SaveAccess.IsEnabled = CanAssist && !QuickIdentity.Paused && SupportsAssistAccess;
         DisableAccess.Visibility = VisibleIf(enabled && !EditingAccess);
         DisableAccess.ToolTip = "刪除無人值守密碼並中斷目前連入的密碼連線";
         AcceptAssist.Content = enabled ? "接收 ID 與密碼連線" : "接收 ID 連線請求";
@@ -111,6 +111,7 @@ public partial class MainWindow
             if (!EditingAccess || !CanAssist || link != assist || QuickIdentity.Paused || InTray ||
                 invitation != null || call != null) throw new ClientError("本次設定沒有儲存，請重新確認。");
             QuickIdentity.SetAccess(verifier);
+            SyncServiceConfig();
             ClearAccessFields();
             RefreshAssist();
             AssistInfo.Text = "已開啟無人值守。在首頁即可接收 ID 連線，也可最小化到通知區。";
@@ -127,6 +128,7 @@ public partial class MainWindow
         try
         {
             QuickIdentity.SetAccess(null);
+            SyncServiceConfig(clearCredential: true);
             Notice();
             AssistInfo.Text = "已關閉無人值守，原密碼已移除。";
         }
@@ -150,7 +152,7 @@ public partial class MainWindow
     private void StartHostAuth(AssistEvent msg)
     {
         bool once = CodeValid;
-        if (assist?.SupportsAccess != true || (once ? oneTime : QuickIdentity.Credential) is not { } credential || QuickIdentity.Locked)
+        if (!SupportsAssistAccess || (once ? oneTime : QuickIdentity.Credential) is not { } credential || QuickIdentity.Locked)
         {
             LogAttempt(AssistIdentity.Format(msg.Peer!), false, IdMethod(true, once), QuickIdentity.Locked ? "暫時鎖定" : NotAccepted);
             _ = SendAssist(new {type="end", id=msg.Id});

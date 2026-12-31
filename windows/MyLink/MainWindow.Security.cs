@@ -18,7 +18,7 @@ public partial class MainWindow
     private long codeExpires;
     private readonly DispatcherTimer codeClock = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool CodeValid => oneTime != null && Environment.TickCount64 < codeExpires;
-    private bool CanGenerate => CanAssist && assist!.SupportsAccess && !QuickIdentity.Paused &&
+    private bool CanGenerate => CanAssist && SupportsAssistAccess && !QuickIdentity.Paused &&
         !QuickIdentity.Locked && Policy.Screen && OnHome && (!Policy.TrustedOnly || Policy.Trusted.Length != 0);
 
     private void OpenSecurity(object sender, RoutedEventArgs e)
@@ -103,6 +103,7 @@ public partial class MainWindow
         try
         {
             Security.Save(next);
+            SyncServiceConfig();
             if (!next.Screen) ClearCode();
             InfoSafety("已儲存，下次連入時生效。");
         }

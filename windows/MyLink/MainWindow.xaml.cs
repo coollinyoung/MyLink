@@ -82,13 +82,14 @@ public partial class MainWindow : Window
             if (busy || savingIp || (KeyPage.Visibility == Visibility.Visible &&
                 !ConfirmAction("關閉後無法再次顯示管理者金鑰。確定已保存並關閉？"))) e.Cancel = true;
         };
-        Closed += (_, _) => { updateTimer.Stop(); CancelRestore(); CloseIp(); StopAssistService(); this.wizard.Dispose(); Stop(); DisposeTray(); };
+        Closed += (_, _) => { updateTimer.Stop(); CancelRestore(); CloseIp(); StopAssistService(); DisposeServiceBridge(); this.wizard.Dispose(); Stop(); DisposeTray(); };
     }
 
     private async void FirstLoad(object sender, RoutedEventArgs e)
     {
         Loaded -= FirstLoad;
         InitializeFeatures();
+        StartServiceBridge();
         BeginUpdates();
         await Start(App.OpenSetup, quickStart: true);
     }
@@ -223,6 +224,7 @@ public partial class MainWindow : Window
     internal async Task Start(bool openSetup = false, bool quickStart = false)
     {
         InitializeFeatures();
+        StartServiceBridge();
         Profile? profile;
         try { profile = store.Read(); }
         catch
@@ -479,6 +481,7 @@ public partial class MainWindow : Window
         RenderRows(state.Devices);
         live = new CancellationTokenSource();
         _ = Observe(target, live.Token);
+        SyncServiceConfig();
     }
 
     internal Func<Action<byte[], bool>, Action<byte[], bool>>? RelayReceiver { get; init; }
@@ -557,6 +560,7 @@ public partial class MainWindow : Window
             .ThenByDescending(d => d.LastSeen).ToArray();
         if (ordered.FirstOrDefault()?.Id == me && QuickIdentity.Number is { } ownId)
             ordered[0] = ordered[0] with { AssistId = ownId };
+        bool HasSaved(Device d) => d.Id != me && idEnabled && SavedPasswordFor(d.AssistId) != null;
         // Keep the rendered controls (and their open tooltips) attached on a
         // rename. Only a membership/order change needs a different item list.
         if (Rows.ItemsSource is DeviceCard[] cards &&
@@ -564,12 +568,12 @@ public partial class MainWindow : Window
             cards.All(c => c.Tag == Tag(c.Device) && c.GroupTitle == Groups.Name(c.Tag?.Group)))
         {
             for (int i = 0; i < cards.Length; i++)
-                cards[i].Update(ordered[i], synced, pendingName, Alias(ordered[i]));
+                cards[i].Update(ordered[i], synced, pendingName, Alias(ordered[i]), HasSaved(ordered[i]));
             RefreshSummary();
             return;
         }
         Rows.ItemsSource = ordered.Select(d => new DeviceCard(d, d.Id == me, directory.Owner, synced, pendingName, Alias(d),
-            Tag(d), Groups.Name(Tag(d)?.Group))).ToArray();
+            Tag(d), Groups.Name(Tag(d)?.Group), HasSaved(d))).ToArray();
         RefreshOrganizer();
     }
 
@@ -585,6 +589,7 @@ public partial class MainWindow : Window
             try { store.Save(profile); }
             catch { message += " 無法更新本機設定，請在設定頁清除。"; }
         }
+        SyncServiceConfig();
         Notice(message, true);
     }
 
@@ -631,14 +636,37 @@ public partial class MainWindow : Window
         else OpenDesktop((FrameworkElement)sender);
     }
 
+    private RecentConnections.Entry? SavedPasswordFor(string? assistId)
+    {
+        if (!AssistIdentity.Valid(assistId)) return null;
+        try
+        {
+            return QuickIdentity.Recents.Items.FirstOrDefault(e =>
+                !e.IsIp && e.Remembered && e.Number == assistId);
+        }
+        catch { return null; }
+    }
+
     private void OpenDesktop(FrameworkElement tile)
     {
         if (busy || !synced || directory == null || target == null ||
             DevicesPage.Visibility != Visibility.Visible ||
             tile.DataContext is not DeviceCard { CanConnect: true } card ||
             card.Device.Id == directory.Current || !Rows.Items.Contains(card)) return;
-        var device = directory.Devices.FirstOrDefault(d => d.Id == card.Device.Id && d.Online);
-        if (device != null) RequestDesktop(device);
+        var device = directory.Devices.FirstOrDefault(d => d.Id == card.Device.Id);
+        if (device == null) return;
+        if (device.Online)
+        {
+            RequestDesktop(device);
+            return;
+        }
+        // Offline in Management Mode (e.g., rebooted at Windows Lock Screen):
+        // if an unattended password was remembered for this device's ID, dial directly via ID + SRP-6a.
+        if (idEnabled && SavedPasswordFor(device.AssistId) is { } savedEntry)
+        {
+            if (CanAssist) DialNumber(savedEntry);
+            else Notice("ID 中心尚未連線，請稍後再試。", true);
+        }
     }
 
     private async void DeviceAction(DeviceCard card)

@@ -11,7 +11,7 @@ namespace MyLink;
 
 internal sealed record SoftwareUpdate(Version Version, Uri Url, string Sha256, long Size)
 {
-    private const string Repo = "ilovecoollin/MyLink";
+    private const string Repo = "coollinyoung/MyLink";
     internal static readonly Version Current = new(typeof(SoftwareUpdate).Assembly.GetName().Version!.ToString(3));
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {

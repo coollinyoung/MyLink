@@ -8,7 +8,16 @@ internal static class Launcher
     [STAThread]
     public static int Main(string[] args)
     {
-        // Do not initialize WPF or load the user's profile in the display helper.
+        // Do not initialize WPF or load the user's profile in helper/service modes.
+        if (args is ["--service"]) return MyLinkHostService.Run();
+        if (args is ["--console-agent", var pipeName]) return ConsoleAgent.Run(pipeName);
+        if (args is ["--service-admin", ..]) return ServiceManager.RunAdminCommand(args);
+        if (args is ["--service-install-at-setup"]) return ServiceManager.InstallAtSetup();
+        if (args is ["--service-uninstall-if-present"])
+        {
+            if (ServiceManager.QueryServiceInstallState() == ServiceInstallState.NotInstalled) return 0;
+            return ServiceManager.RunElevatedAction("--service-admin uninstall") ? 0 : 1;
+        }
         if (args is ["--display-helper", ..]) return DisplayLink.Run(args);
         if (args is ["--prepare-wizard"])
         {
@@ -34,11 +43,13 @@ public partial class App : Application
     private RegisteredWaitHandle? listener;
     internal static bool OpenSetup { get; private set; }
     internal static bool ShowDashboard { get; private set; }
-    internal static bool RestoreOnRepeat(string[] args) => args is not [StartupSettings.Arguments];
+    internal static bool ServiceUiLaunch { get; private set; }
+    internal static bool RestoreOnRepeat(string[] args) => args is not [StartupSettings.Arguments] and not ["--service-ui"];
 
     protected override void OnStartup(StartupEventArgs e)
     {
         OpenSetup = e.Args is ["--setup"];
+        ServiceUiLaunch = e.Args is ["--service-ui"];
         ShowDashboard = OpenSetup || e.Args is ["--show"] or ["--check-package"];
         if (e.Args is ["--check-package"])
         {

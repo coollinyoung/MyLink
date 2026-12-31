@@ -110,6 +110,86 @@ internal sealed partial class DesktopWindow : Window
         Text = "Windows 已遮蔽部分受保護的畫面。", Foreground = Brushes.Gold,
         Padding = new Thickness(14, 4, 10, 6), Visibility = Visibility.Collapsed
     };
+    private readonly Border preLoginBanner = new()
+    {
+        Background = new SolidColorBrush(Color.FromRgb(166, 86, 12)),
+        CornerRadius = new CornerRadius(6), Margin = new Thickness(10, 0, 10, 10),
+        Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed
+    };
+    private readonly TextBlock preLoginText = new()
+    {
+        Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeights.SemiBold,
+        TextWrapping = TextWrapping.Wrap
+    };
+    internal Button SendSasButton { get; } = new()
+    {
+        Content = "傳送 Ctrl+Alt+Del", Visibility = Visibility.Collapsed, Focusable = false,
+        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(186, 94, 12)),
+        BorderThickness = new Thickness(0), Padding = new Thickness(10, 5, 10, 5),
+        Margin = new Thickness(4, 0, 4, 0), FontSize = 13, FontWeight = FontWeights.SemiBold,
+        Cursor = Cursors.Hand,
+        ToolTip = "向被控端 Windows 主控台傳送安全注意序列（Ctrl+Alt+Del），本機不受影響。"
+    };
+    internal event Action? SendSasRequested;
+    internal ServiceStage CurrentServiceStage { get; private set; } = ServiceStage.NormalDesktop;
+
+    internal void SetServiceStage(ServiceStage stage)
+    {
+        CurrentServiceStage = stage;
+        if (stage == ServiceStage.PreLoginConsole)
+        {
+            SendSasButton.Visibility = Visibility.Visible;
+            SendSasButton.IsEnabled = true;
+            preLoginText.Text = "登入前主控台（受限模式）· 僅提供 Windows 原生登入操作，已停用剪貼簿、傳檔與聲音";
+            preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(166, 86, 12));
+            preLoginBanner.Visibility = Visibility.Visible;
+            ime.Visibility = Visibility.Collapsed;
+            OpenPlayer.Visibility = Visibility.Collapsed;
+            SourcePicker.Visibility = Visibility.Collapsed;
+            ShowSound(false, false, "登入前模式已停用遠端聲音。");
+            Title = peer + "  ·  MyLink 登入前主控台（受限模式）";
+            ShowTools();
+        }
+        else if (stage == ServiceStage.Transitioning)
+        {
+            SendSasButton.Visibility = Visibility.Collapsed;
+            preLoginText.Text = "Windows 已驗證登入，正在銜接一般桌面…";
+            preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(30, 92, 178));
+            preLoginBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            SendSasButton.Visibility = Visibility.Collapsed;
+            preLoginBanner.Visibility = Visibility.Collapsed;
+            Title = peer + "  ·  MyLink 遠端桌面" + (ViewOnly ? "（僅觀看）" : "");
+            if (!ViewOnly && Modern) ime.Visibility = Visibility.Visible;
+        }
+    }
+
+    internal void ReportSasResult(SasOutcome outcome)
+    {
+        preLoginBanner.Visibility = Visibility.Visible;
+        switch (outcome)
+        {
+            case SasOutcome.Sent:
+                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(22, 114, 72));
+                preLoginText.Text = "已向被控端傳送 Ctrl+Alt+Del。請在 Windows 原生畫面輸入帳密。";
+                break;
+            case SasOutcome.PolicyBlocked:
+                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(168, 36, 44));
+                preLoginText.Text = "被控端 Windows 原則禁止服務傳送 Ctrl+Alt+Del（SoftwareSASGeneration 未啟用）。";
+                break;
+            case SasOutcome.NotInPreLogin:
+                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(166, 86, 12));
+                preLoginText.Text = "目前不在登入前畫面，未傳送 Ctrl+Alt+Del。";
+                break;
+            default:
+                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(168, 36, 44));
+                preLoginText.Text = "此系統不支援遠端傳送 Ctrl+Alt+Del，請檢查系統政策或服務狀態。";
+                break;
+        }
+    }
     internal void ShowProtection(bool masked)
     {
         protectedVideo.Visibility = masked ? Visibility.Visible : Visibility.Collapsed;
@@ -193,6 +273,8 @@ internal sealed partial class DesktopWindow : Window
             Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold
         };
         Disconnect.Click += (_, _) => Close();
+        preLoginBanner.Child = preLoginText;
+        SendSasButton.Click += (_, _) => SendSasRequested?.Invoke();
         SourcePicker.ItemsSource = new[] { "擷取　WGC", "擷取　DXGI", "擷取　GDI" };
         SourcePicker.SelectionChanged += (_, _) =>
         {
@@ -341,7 +423,7 @@ internal sealed partial class DesktopWindow : Window
 
     internal void EnableText()
     {
-        if (ViewOnly) return;
+        if (ViewOnly || CurrentServiceStage != ServiceStage.NormalDesktop) return;
         ime.Visibility = Visibility.Visible;
     }
 

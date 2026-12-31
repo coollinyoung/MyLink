@@ -23,6 +23,8 @@ public partial class MainWindow
         public DesktopWindow Window => ViewerWindow ?? throw new InvalidOperationException("Viewer window required");
         public LocalVideoWindow? Player;
         public bool Quick { get; } = assistCipher != null;
+        public bool ServiceBridge { get; init; }
+        public ServiceStage Stage { get; set; } = ServiceStage.NormalDesktop;
         public Action? FirstFrame;
         public bool PasswordAccess { get; init; }
         public bool ViewOnly { get; set; } = viewOnly;
@@ -173,7 +175,7 @@ public partial class MainWindow
 
     private void HideIdle(object sender, RoutedEventArgs e) => IdleOptions.Visibility = Visibility.Collapsed;
 
-    private bool CanUseDesktop => call?.Ip != null ? IpAuthorized(call) : call?.Quick == true ? CanAssist : !StandaloneHome && target != null && service.SupportsDesktop && synced &&
+    private bool CanUseDesktop => call?.Ip != null ? IpAuthorized(call) : call?.ServiceBridge == true ? ServiceBridgeConnected : call?.Quick == true ? CanAssist : !StandaloneHome && target != null && service.SupportsDesktop && synced &&
         directory != null && DevicesPage.Visibility == Visibility.Visible &&
         directory.Devices.Any(d => d.Id == directory.Current && d.DeviceControl);
 
@@ -198,13 +200,13 @@ public partial class MainWindow
         catch { EndDesktop(); Notice("無法開啟遠端桌面。", true); }
     }
 
-    private Call StartDesktop(Guid id, Device peer, bool viewer, DesktopCipher? assistCipher = null, bool viewOnly = false, bool password = false, IpChannel? ip = null, bool once = false)
+    private Call StartDesktop(Guid id, Device peer, bool viewer, DesktopCipher? assistCipher = null, bool viewOnly = false, bool password = false, IpChannel? ip = null, bool once = false, bool serviceBridge = false)
     {
         var instance = ip != null ? Guid.Empty : assistCipher == null ? target!.Instance : AssistConnection.Protocol;
         var policy = viewer ? HostPolicy.Default : Policy;
         if (!viewer && (!policy.Screen || SafetyOpen)) throw new InvalidOperationException();
         var current = call = new Call(instance, id, peer, viewer, assistCipher, viewOnly || !policy.Input)
-            { PasswordAccess = password, Ip = ip, Permissions = policy, Once = once };
+            { PasswordAccess = password, Ip = ip, Permissions = policy, Once = once, ServiceBridge = serviceBridge };
         AccessPassword.Clear();
         RememberAccess.IsChecked = false;
         RefreshAssist();
@@ -316,6 +318,11 @@ public partial class MainWindow
                 _ = SendPacket(current, [DesktopLan.ShowPlayer]);
         };
         window.Speaker.Click += (_, _) => ToggleSound(current);
+        window.SendSasRequested += () =>
+        {
+            if (!current.ViewOnly && call == current && current.Ready && current.Stage == ServiceStage.PreLoginConsole)
+                _ = SendPacket(current, [DesktopLan.SendSas]);
+        };
         OpeningDesktop?.Invoke(window);
         window.Show();
     }
@@ -418,6 +425,13 @@ public partial class MainWindow
             RefreshAssist();
             return;
         }
+        if (current.ServiceBridge)
+        {
+            if (notify) _ = serviceBridge?.SendCallEndAsync(current.Id, outcome);
+            AssistInfo.Text = message ?? "本次服務模式協助已結束。";
+            RefreshAssist();
+            return;
+        }
         if (current.Quick)
         {
             if (notify) _ = SendAssist(new {type="end",id=current.Id});
@@ -448,9 +462,18 @@ public partial class MainWindow
         if (++current.Writes > 32) { EndDesktop(message: "網路過慢，已停止遠端控制。"); return; }
         try
         {
+            if (current.ServiceBridge)
+            {
+                await serviceBridge!.SendCallPacketAsync(payload);
+                return;
+            }
             var packet = current.Cipher.Seal(payload);
-            if (current.Quick) await assist!.Send(packet,true);
-            else await service.DesktopSend(target!,packet,true);
+            if (current.Quick)
+            {
+                if (ServiceBridgeConnected) await serviceBridge!.SendAssistBinaryAsync(packet);
+                else await assist!.Send(packet, true);
+            }
+            else await service.DesktopSend(target!, packet, true);
         }
         catch { if (call == current) EndDesktop(message: "無法傳送資料，已停止遠端控制。"); }
         finally { current.Writes--; }
@@ -553,7 +576,44 @@ public partial class MainWindow
     private void ReceiveRelay(Call current, byte[] data)
     {
         current.LastRelay = Environment.TickCount64;
-        if (data is [DesktopLan.Lease]) return;
+        if (data is [DesktopLan.Lease])
+        {
+            if (current.Viewer && current.Stage == ServiceStage.Transitioning)
+                current.Activity = Environment.TickCount64;
+            return;
+        }
+        if (current.Viewer && data is [DesktopLan.StageStatus, var stageVal] && stageVal <= (byte)ServiceStage.Transitioning)
+        {
+            var nextStage = (ServiceStage)stageVal;
+            var prevStage = current.Stage;
+            current.Stage = nextStage;
+            current.Activity = Environment.TickCount64;
+            current.Window.SetServiceStage(nextStage);
+            if (prevStage != ServiceStage.NormalDesktop && nextStage == ServiceStage.NormalDesktop)
+            {
+                current.CaptureOptions = current.VideoOptions = current.StreamOptions = false;
+                current.PolicyOffered = current.PeerPolicy = false;
+                current.SoundOffered = current.SoundReady = false;
+                current.BatchOffered = current.BatchReady = false;
+                current.ListOffered = current.ListReady = false;
+                current.PlaceOffered = current.PlaceReady = false;
+                current.PasteOffered = current.PasteReady = false;
+                current.CopyOffered = current.CopyReady = false;
+                current.TreeOffered = current.TreeReady = false;
+                current.RelayOffered = current.RelayReady = false;
+                current.SettingsOffered = current.SettingsReady = false;
+                current.SizeOffered = current.SizeReady = false;
+                current.LanAttempt = 0;
+                current.RetryAt = Environment.TickCount64 + 300;
+                if (current.Requested.Count == 0) RequestFrame(current);
+            }
+            return;
+        }
+        if (current.Viewer && data is [DesktopLan.SasResult, var sasVal] && sasVal <= (byte)SasOutcome.NotInPreLogin)
+        {
+            current.Window.ReportSasResult((SasOutcome)sasVal);
+            return;
+        }
         if (ReceivePaste(current, data, false)) return;
         if (current.Modern && ReceiveSound(current, data)) return;
         if (current.Ip != null && current.PeerPolicy && data is [IpEnd, 0 or 1])
@@ -986,14 +1046,16 @@ public partial class MainWindow
             current.KeyboardOptions = true;
             _ = SendInputPacket(current, DesktopInput.KeyboardOptions.Encode());
         }
-        else if (current.AllowsSound && current.Modern && !current.SoundOffered && current.Window.HasFrame)
+        else if (current.AllowsSound && current.Modern && !current.SoundOffered && current.Window.HasFrame &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.SoundOffered = true;
             _ = SendInputPacket(current, DesktopInput.SoundOptions.Encode());
         }
         // Negotiate deferred copy before exposing either clipboard direction.
         // An older host treats the request as a normal frame; probe legacy modes next.
-        else if (!current.ViewOnly && current.Modern && !current.BatchOffered && current.Window.HasFrame)
+        else if (!current.ViewOnly && current.Modern && !current.BatchOffered && current.Window.HasFrame &&
+            current.Stage == ServiceStage.NormalDesktop)
         {
             current.BatchOffered = true;
             _ = SendInputPacket(current, PasteWire.BatchProbe.Encode());
@@ -1152,7 +1214,8 @@ public partial class MainWindow
         enabled && elapsed is >= 85 and <= 240 && size is > 1 and <= 180 * 1024 ? 2 : 1;
 
     private bool CanShare(Call current) =>
-        call == current && !current.Viewer && current.Permissions.Screen && CanUseDesktop && (current.Ip != null || (current.Quick || AcceptPersonalControl) &&
+        call == current && !current.Viewer && current.Permissions.Screen && CanUseDesktop &&
+        (current.Ip != null || current.ServiceBridge || (current.Quick || AcceptPersonalControl) &&
         (!current.PasswordAccess || ((current.Once || QuickIdentity.Credential != null) && !QuickIdentity.Paused))) &&
         HostControlsAvailable && current.Surface is { Available: true };
 

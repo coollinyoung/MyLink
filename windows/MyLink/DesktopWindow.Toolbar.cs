@@ -233,6 +233,7 @@ internal sealed partial class DesktopWindow
             full.Background = fullscreen ? Navy : Blue;
         };
         row.Children.Add(full);
+        row.Children.Add(SendSasButton);
         row.Children.Add(IconButton("中斷連線", cross, Brushes.Firebrick, Disconnect));
         var tab = new Border { Width = 54, Height = 12, Background = Brushes.White,
             CornerRadius = new CornerRadius(0,0,6,6), Cursor = Cursors.Hand, ToolTip = "顯示工具列",
@@ -273,6 +274,7 @@ internal sealed partial class DesktopWindow
         protectedVideo.HorizontalAlignment = HorizontalAlignment.Left;
         protectedVideo.VerticalAlignment = VerticalAlignment.Bottom;
         root.Children.Add(protectedVideo);
+        root.Children.Add(preLoginBanner);
         root.Children.Add(toolbar);
         void Toggle(FrameworkElement body)
         {

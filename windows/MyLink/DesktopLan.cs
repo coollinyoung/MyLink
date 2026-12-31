@@ -77,7 +77,8 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
     internal const byte Hello = 0xE0, Invite = 0xE1, Offer = 0xE2, Switch = 0xE3, Back = 0xE4, Lease = 0xE5,
         Protection = 0xE6, CaptureChoice = 0xE7, CaptureStatus = 0xE8,
         VideoReport = 0xE9, ShowPlayer = 0xEA, ReversePort = 0xEB, Pipeline = 0xEC,
-        RouteReport = 0xED, InputReport = 0xEE, DirectStart = 0xEF, KeyboardReady = 0xF0;
+        RouteReport = 0xED, InputReport = 0xEE, DirectStart = 0xEF, KeyboardReady = 0xF0,
+        StageStatus = 0xF1, SendSas = 0xF2, SasResult = 0xF3;
     internal RouteStatus Status { get; private set; } = RouteStatus.Failed;
     // The original fields stay compatible with v0.2.2–6. An old peer omits
     // Attempt and always dials from the viewer to the host.

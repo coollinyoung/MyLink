@@ -13,7 +13,7 @@ public partial class MainWindow
     // the same lifecycle as a manual launch. Avoid taking focus at sign-in.
     internal void PrepareLaunch(bool setup)
     {
-        if (setup || !LaunchSettings.Minimize) return;
+        if (setup || (!LaunchSettings.Minimize && !App.ServiceUiLaunch)) return;
         launchToTray = true;
         initialActivation = ShowActivated;
         initialTaskbar = ShowInTaskbar;

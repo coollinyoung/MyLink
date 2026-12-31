@@ -18,6 +18,14 @@ internal sealed class AssistIdentity(string path)
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyLink", "Client", "assist.dat"));
     private sealed record State(string Secret, string? Number, bool Paused, string[] Blocked,
         AccessVerifier? Credential = null, int Failures = 0, long LockedUntil = 0, bool PreferQuick = false);
+    private readonly bool memoryOnly;
+    internal static AssistIdentity FromService(string secret, string? number)
+    {
+        var id = new AssistIdentity("", true);
+        id.state = new State(secret, number, false, []);
+        return id;
+    }
+    private AssistIdentity(string path, bool memoryOnly) : this(path) => this.memoryOnly = memoryOnly;
     private State? state;
     internal string? Number => state?.Number;
     internal bool Paused => state?.Paused == true;
@@ -81,9 +89,11 @@ internal sealed class AssistIdentity(string path)
     internal void Block(string number) =>
         Write(state! with { Blocked = state!.Blocked.Append(number).Distinct().TakeLast(256).ToArray() });
     internal int BlockCount => state?.Blocked.Length ?? 0;
+    internal string[] BlockedList => state?.Blocked ?? [];
     internal void Unblock() => Write(state! with { Blocked = [] });
     private void Write(State value)
     {
+        if (memoryOnly) { state = value; return; }
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
         var temp = path + "." + Guid.NewGuid().ToString("N");

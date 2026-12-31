@@ -48,7 +48,8 @@ public partial class MainWindow
     // dialler, listener, approval controls and history alongside their directory.
     private bool StandaloneHome { get; set; }
     private bool OnHome => StandaloneHome || DevicesPage.Visibility == Visibility.Visible;
-    private bool CanAssist => idEnabled && online && assist?.Connected == true;
+    private bool CanAssist => idEnabled && (ServiceBridgeConnected ? ServiceAssistOnline : (online && assist?.Connected == true));
+    private bool SupportsAssistAccess => ServiceBridgeConnected ? ServiceAssistOnline : assist?.SupportsAccess == true;
     private bool OtherSession => invitation != null || ipDial != null || call is { Quick:true } or { Ip:not null };
     private bool EditingDevice => pairing != null || RenameForm.Visibility == Visibility.Visible ||
         NicknameForm.Visibility == Visibility.Visible || GroupEditor.Visibility == Visibility.Visible;
@@ -107,18 +108,18 @@ public partial class MainWindow
 
     private void StartAssistService()
     {
-        if (!idEnabled || assistLoop != null || (!registerNumber && AssistUri == AssistConnection.Center)) return;
+        if (!idEnabled || assistLoop != null || ServiceBridgeConnected || (!registerNumber && AssistUri == AssistConnection.Center)) return;
         assistLoop = new();
         offerClock.Tick += CheckOffer;
         accessClock.Tick += CheckAccessLock;
         _ = WatchAssist(assistLoop.Token);
     }
 
-    private void StopAssistService()
+    private void StopAssistService(bool keepServiceCall = false)
     {
         if (oneTime != null) ClearCode();
         if (assistLoop == null) return;
-        if (call?.Quick == true) EndDesktop(false);
+        if (call?.Quick == true && !(keepServiceCall && call.ServiceBridge)) EndDesktop(false);
         online = false;
         ClearInvitation();
         offerClock.Tick -= CheckOffer;
@@ -221,7 +222,7 @@ public partial class MainWindow
     private void ChangeAssistPermission(object sender, RoutedEventArgs e)
     {
         if (AcceptAssist.IsChecked != true) ClearCode();
-        try { QuickIdentity.Pause(AcceptAssist.IsChecked != true); }
+        try { QuickIdentity.Pause(AcceptAssist.IsChecked != true); SyncServiceConfig(); }
         catch { Notice("無法儲存接收設定，如需停止接收，請從齒輪關閉 ID 連線。",true); }
         RefreshAssist();
     }
@@ -229,7 +230,7 @@ public partial class MainWindow
     private void UnblockAssist(object sender, RoutedEventArgs e)
     {
         if (!ConfirmAction("確定要解除所有裝置 ID 的封鎖？")) return;
-        try { QuickIdentity.Unblock(); }
+        try { QuickIdentity.Unblock(); SyncServiceConfig(); }
         catch { Notice("無法儲存封鎖設定。",true); }
         RefreshAssist();
     }
@@ -275,8 +276,13 @@ public partial class MainWindow
         {
             var card = managed[0];
             if (card.Local) AssistInfo.Text = "這是本機，請選擇另一台電腦。";
-            else if (!card.CanConnect || !synced) AssistInfo.Text = "這台管理裝置目前離線，請稍後再試。";
-            else RequestDesktop(card.Device);
+            else if (card.Device.Online && synced) RequestDesktop(card.Device);
+            else if (idEnabled && SavedPasswordFor(card.Device.AssistId) is { } savedEntry)
+            {
+                if (CanAssist) DialNumber(savedEntry);
+                else AssistInfo.Text = "ID 中心尚未連線，請稍後再試。";
+            }
+            else AssistInfo.Text = "這台管理裝置目前離線，請稍後再試。";
         }
         else AssistInfo.Text = "找不到符合的裝置，請確認完整名稱、別名或連線位址。";
     }
@@ -315,11 +321,11 @@ public partial class MainWindow
             AccessPassword.Focus();
             return;
         }
-        if (supplied != null && (assist?.SupportsAccess != true || supplied.Length == 0))
+        if (supplied != null && (!SupportsAssistAccess || supplied.Length == 0))
         {
             supplied.Dispose();
             AccessPassword.Clear();
-            AssistInfo.Text = assist?.SupportsAccess == true ? "請輸入對方的無人值守密碼。" : "ID 中心暫時無法使用密碼連線。";
+            AssistInfo.Text = SupportsAssistAccess ? "請輸入對方的無人值守密碼。" : "ID 中心暫時無法使用密碼連線。";
             return;
         }
         var id = Guid.NewGuid();
@@ -336,6 +342,12 @@ public partial class MainWindow
 
     private async Task SendAssist(object message)
     {
+        if (ServiceBridgeConnected && serviceBridge != null)
+        {
+            try { await serviceBridge.SendAssistSignalAsync(message); }
+            catch { }
+            return;
+        }
         var link = assist;
         if (link == null) return;
         try { await link.Signal(message); }
@@ -401,7 +413,7 @@ public partial class MainWindow
         bool block = sender == BlockAssist;
         if (block)
         {
-            try { QuickIdentity.Block(req.Peer); }
+            try { QuickIdentity.Block(req.Peer); SyncServiceConfig(); }
             catch { block=false; Notice("已拒絕，但無法儲存封鎖設定。",true); }
         }
         CancelInvitation(block ? "已拒絕並封鎖這個 ID。" : "已拒絕請求。", block ? "已封鎖" : Denied);
