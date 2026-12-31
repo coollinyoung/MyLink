@@ -262,6 +262,66 @@ internal static class ServiceManager
         finally { CloseHandle(userToken); }
     }
 
+    // Launched by the elevated installer on completion so MyLink starts directly at normal
+    // desktop-user integrity (unelevated) using the active Explorer shell token, with fallback.
+    internal static int LaunchAsDesktopUser()
+    {
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return 1;
+            string? dir = Path.GetDirectoryName(exePath);
+
+            nint shellWnd = GetShellWindow();
+            if (shellWnd != 0)
+            {
+                GetWindowThreadProcessId(shellWnd, out uint shellPid);
+                if (shellPid != 0)
+                {
+                    nint shellProc = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, shellPid);
+                    if (shellProc != 0)
+                    {
+                        try
+                        {
+                            if (OpenProcessToken(shellProc, 0x0002 | 0x0008 /* TOKEN_DUPLICATE | TOKEN_QUERY */, out nint shellToken))
+                            {
+                                try
+                                {
+                                    if (DuplicateTokenEx(shellToken, 0x02000000 /* MAXIMUM_ALLOWED */, 0,
+                                        2 /* SecurityImpersonation */, 1 /* TokenPrimary */, out nint primaryToken))
+                                    {
+                                        try
+                                        {
+                                            var si = new StartupInfo { Cb = Marshal.SizeOf<StartupInfo>() };
+                                            if (CreateProcessWithTokenW(primaryToken, 0, exePath, $"\"{exePath}\"",
+                                                0, 0, dir, ref si, out var pi))
+                                            {
+                                                CloseHandle(pi.Thread);
+                                                CloseHandle(pi.Process);
+                                                return 0;
+                                            }
+                                        }
+                                        finally { CloseHandle(primaryToken); }
+                                    }
+                                }
+                                finally { CloseHandle(shellToken); }
+                            }
+                        }
+                        finally { CloseHandle(shellProc); }
+                    }
+                }
+            }
+
+            Process.Start(new ProcessStartInfo(exePath)
+            {
+                WorkingDirectory = dir ?? "",
+                UseShellExecute = true
+            })?.Dispose();
+            return 0;
+        }
+        catch { return 1; }
+    }
+
     // Invoked by installer during setup. Installs/updates MyLinkService in C:\Program Files\MyLink;
     // preserves any existing ServiceConfig on upgrade and stays fail-closed until configured.
     internal static int InstallAtSetup()
@@ -732,6 +792,20 @@ internal static class ServiceManager
 
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern bool CloseHandle(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetShellWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessWithTokenW(
+        nint token, uint logonFlags, string? appName, string? cmdLine, uint creationFlags,
+        nint environment, string? currentDir, ref StartupInfo startupInfo, out ProcessInformation processInfo);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool MoveFileExW(string existing, string? next, uint flags);

@@ -16,6 +16,7 @@ Name "${APP}"
 OutFile "${OUTFILE}"
 InstallDir "${LOCATION}"
 RequestExecutionLevel admin
+AutoCloseWindow true
 SetCompressor zlib
 BrandingText "MyLink Personal  ${VERSION}  /  Windows x64"
 VIProductVersion "${VERSION}.0"
@@ -31,12 +32,6 @@ Var DesktopLink
 !define MUI_WELCOMEPAGE_TEXT "按「安裝」將 MyLink 安裝至 C:\Program Files\MyLink，並自動安裝 MyLink 系統服務。$\r$\n$\r$\n第一次開啟時，可選擇登入已有的服務、建立個人服務或使用 ID 連線。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "MyLink 已安裝完成"
-!define MUI_FINISHPAGE_TEXT "之後可從桌面或開始功能表開啟 MyLink Personal。最小化後，按一下通知區的 MyLink 圖示就能回到視窗。$\r$\n$\r$\n安裝不會變更 Cloudflare 帳號。"
-!define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_FUNCTION Launch
-!define MUI_FINISHPAGE_RUN_TEXT "開啟 MyLink Personal"
-!insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "將移除 MyLink Personal 與已安裝的部署工具，保留個人設定及 Cloudflare 服務。若要清除本機配對設定，請先在 MyLink 完成登出與清除。"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -196,14 +191,14 @@ SectionEnd
 Section -Finish
   SetOutPath "$INSTDIR"
   ; Keep the wizard's removal manifest once it understands Program Files + service cleanup.
-  ; v0.2.50 is the first compatible uninstaller (50 << 16 = 3276800).
+  ; v0.2.51 is the first compatible uninstaller (51 << 16 = 3342336).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 3276800
+  ${OrIf} $1 < 3342336
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation
@@ -345,6 +340,7 @@ FunctionEnd
 
 Function .onInstSuccess
   ${If} $AutoUpdate == "1"
+  ${OrIfNot} ${Silent}
     Call Launch
   ${EndIf}
 FunctionEnd
@@ -368,12 +364,12 @@ Function Launch
     FileClose $1
   ${Else}
     ClearErrors
-    Exec '"$WINDIR\explorer.exe" "$INSTDIR\MyLink.exe"'
-    IfErrors 0 +4
+    ExecWait '"$INSTDIR\MyLink.exe" --launch-user' $0
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
       ClearErrors
       Exec '"$INSTDIR\MyLink.exe"'
-      IfErrors 0 +2
-        MessageBox MB_OK|MB_ICONEXCLAMATION "安裝已完成。請從桌面捷徑開啟 MyLink Personal。"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 

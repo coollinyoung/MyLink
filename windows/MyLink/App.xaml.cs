@@ -13,6 +13,7 @@ internal static class Launcher
         if (args is ["--console-agent", var pipeName]) return ConsoleAgent.Run(pipeName);
         if (args is ["--service-admin", ..]) return ServiceManager.RunAdminCommand(args);
         if (args is ["--service-install-at-setup"]) return ServiceManager.InstallAtSetup();
+        if (args is ["--launch-user"]) return ServiceManager.LaunchAsDesktopUser();
         if (args is ["--service-uninstall-if-present"])
         {
             if (ServiceManager.QueryServiceInstallState() == ServiceInstallState.NotInstalled) return 0;

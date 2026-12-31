@@ -100,7 +100,6 @@ public partial class MainWindow
         if (busy || !featuresReady || invitation != null || EditingAccess || EditingDevice || ipDial != null ||
             (!StandaloneHome && !ConnectionPage)) { Notice("請先完成目前操作再開啟功能表。", true); return; }
         LoadLaunchSettings();
-        RefreshServiceSettingsUi();
         OpenSafety.IsEnabled = call == null;
         FeatureStatus.Text = "";
         FeatureMenu.Visibility = Visibility.Visible;
