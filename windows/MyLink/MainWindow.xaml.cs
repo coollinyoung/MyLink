@@ -91,6 +91,11 @@ public partial class MainWindow : Window
         Loaded -= FirstLoad;
         InitializeTheme();
         InitializeFeatures();
+        if (App.ShowDashboard && !launchToTray)
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            if (ShowActivated) Activate();
+        }
         StartServiceBridge();
         BeginUpdates();
         await Start(App.OpenSetup, quickStart: true);

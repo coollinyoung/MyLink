@@ -262,8 +262,11 @@ internal static class ServiceManager
         finally { CloseHandle(userToken); }
     }
 
+    internal const string LaunchUserArgument = "--show";
+
     // Launched by the elevated installer on completion so MyLink starts directly at normal
     // desktop-user integrity (unelevated) using the active Explorer shell token, with fallback.
+    // Always passes --show and SW_SHOWNORMAL so the window opens visibly (neither minimized nor in tray).
     internal static int LaunchAsDesktopUser()
     {
         try
@@ -271,6 +274,7 @@ internal static class ServiceManager
             string? exePath = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return 1;
             string? dir = Path.GetDirectoryName(exePath);
+            string commandLine = $"\"{exePath}\" {LaunchUserArgument}";
 
             nint shellWnd = GetShellWindow();
             if (shellWnd != 0)
@@ -292,8 +296,14 @@ internal static class ServiceManager
                                     {
                                         try
                                         {
-                                            var si = new StartupInfo { Cb = Marshal.SizeOf<StartupInfo>() };
-                                            if (CreateProcessWithTokenW(primaryToken, 0, exePath, $"\"{exePath}\"",
+                                            var si = new StartupInfo
+                                            {
+                                                Cb = Marshal.SizeOf<StartupInfo>(),
+                                                Desktop = @"winsta0\default",
+                                                Flags = 0x00000001 /* STARTF_USESHOWWINDOW */,
+                                                ShowWindow = 1 /* SW_SHOWNORMAL */
+                                            };
+                                            if (CreateProcessWithTokenW(primaryToken, 0, exePath, commandLine,
                                                 0, 0, dir, ref si, out var pi))
                                             {
                                                 CloseHandle(pi.Thread);
@@ -312,10 +322,11 @@ internal static class ServiceManager
                 }
             }
 
-            Process.Start(new ProcessStartInfo(exePath)
+            Process.Start(new ProcessStartInfo(exePath, LaunchUserArgument)
             {
                 WorkingDirectory = dir ?? "",
-                UseShellExecute = true
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Normal
             })?.Dispose();
             return 0;
         }

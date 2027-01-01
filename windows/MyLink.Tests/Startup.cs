@@ -34,7 +34,9 @@ internal static partial class Program
             }
             var settings = Reopen();
             Expect(!settings.Minimize && settings.Status() == StartupSettings.Registration.None, "Unexpected default");
-            Expect(!App.RestoreOnRepeat(["--startup"]) && App.RestoreOnRepeat([]), "Duplicate launch");
+            Expect(!App.RestoreOnRepeat(["--startup"]) && App.RestoreOnRepeat([]) &&
+                ServiceManager.LaunchUserArgument == "--show" && App.RestoreOnRepeat([ServiceManager.LaunchUserArgument]),
+                "Duplicate launch or post-install --show argument check failed");
             var window = Launch();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Expect(window.IsVisible && !window.InTray, "Fresh window not visible");
