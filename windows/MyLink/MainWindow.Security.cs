@@ -34,13 +34,17 @@ public partial class MainWindow
     {
         if (savingIp || generatingCode || IpSetup.IsVisible) return;
         if (sender == TrustTab && call != null) return;
-        foreach (var (button, page) in new (Button, FrameworkElement)[] {
-            (FeaturesTab, FeatureScroll), (TrustTab, SecurityTabPage), (HistoryTab, HistoryPage), (ChangelogTab, ChangelogPage) })
+        foreach (var (button, page, title) in new (Button, FrameworkElement, string)[] {
+            (FeaturesTab, FeatureScroll, "功能開關"),
+            (TrustTab, SecurityTabPage, "安全設定"),
+            (HistoryTab, HistoryPage, "連線紀錄"),
+            (ChangelogTab, ChangelogPage, "更新紀錄") })
         {
             bool selected = sender == button;
             page.Visibility = VisibleIf(selected);
             if (selected)
             {
+                MenuPageTitle.Text = title;
                 button.Background = (Brush)Resources["Blue"];
                 button.Foreground = Brushes.White;
             }

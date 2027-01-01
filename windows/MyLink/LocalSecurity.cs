@@ -25,6 +25,12 @@ internal sealed record Visit(Guid Key, DateTimeOffset Started, string Peer, bool
     [JsonIgnore] public string Direction => Outgoing ? "連出" : "連入";
     [JsonIgnore] public string Duration => Seconds < 0 ? "—" :
         $"{Seconds / 3600:00}:{Seconds / 60 % 60:00}:{Seconds % 60:00}";
+    [JsonIgnore] public string DirectionBg => Outgoing ? "#E6F7F5" : "#EEF4FF";
+    [JsonIgnore] public string DirectionFg => Outgoing ? "#0F766E" : "#2F5BEA";
+    [JsonIgnore] public string ResultBg => Result == "正常結束" ? "#ECFDF5" :
+        Result.Contains("拒絕") || Result.Contains("失敗") || Result.Contains("非信任") || Result.Contains("鎖定") ? "#FEF2F2" : "#F1F5F9";
+    [JsonIgnore] public string ResultFg => Result == "正常結束" ? "#047857" :
+        Result.Contains("拒絕") || Result.Contains("失敗") || Result.Contains("非信任") || Result.Contains("鎖定") ? "#B91C1C" : "#475569";
 }
 
 // Local data only. A damaged log must never reset the host's sharing restrictions.

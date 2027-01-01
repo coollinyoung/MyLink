@@ -4,7 +4,7 @@ namespace MyLink;
 
 public partial class MainWindow
 {
-    private static readonly string[] TileColors = ["#7455B0", "#127D79", "#5166AE", "#A54E76", "#937048", "#386D9B", "#82569A"];
+    private static readonly string[] TileColors = ["#0EA5E9", "#10B981", "#8B5CF6", "#F59E0B", "#EC4899", "#06B6D4", "#3B82F6"];
     internal static string CardColor(string id)
     {
         uint hash = 0;
@@ -37,7 +37,7 @@ public partial class MainWindow
         public string Number => AssistIdentity.Valid(Device.AssistId)
             ? "ID " + AssistIdentity.Format(Device.AssistId!) : "ID 等待同步";
         public string Label => Number;
-        public string Tile => local ? "#365CCA" : CardColor(Device.AssistId ?? Device.Id.ToString("N"));
+        public string Tile => local ? "#2563EB" : CardColor(Device.AssistId ?? Device.Id.ToString("N"));
         public bool CanConnect { get; private set; } = !local && ((synced && device.Online) || hasSavedPassword);
 
         public event PropertyChangedEventHandler? PropertyChanged;
