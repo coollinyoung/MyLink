@@ -191,14 +191,14 @@ SectionEnd
 Section -Finish
   SetOutPath "$INSTDIR"
   ; Keep the wizard's removal manifest once it understands Program Files + service cleanup.
-  ; v0.2.53 is the first compatible uninstaller (53 << 16 = 3473408).
+  ; v0.2.54 is the first compatible uninstaller (54 << 16 = 3538944).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 3473408
+  ${OrIf} $1 < 3538944
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation

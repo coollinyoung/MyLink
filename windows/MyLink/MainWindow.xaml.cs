@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         this.wizard = wizard ?? new DeploymentWizard(Path.Combine(AppContext.BaseDirectory, "Deploy"));
         this.launch = launch ?? (uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose());
         InitializeComponent();
+        InitializeTheme();
         Dashboard.SizeChanged += (_, e) =>
             BrandSuffix.Visibility = VisibleIf(e.NewSize.Width >= 890 || AccountBanner.Visibility != Visibility.Visible);
         // Use a software-backed surface for this small dashboard. A tooltip is a
@@ -88,6 +89,7 @@ public partial class MainWindow : Window
     private async void FirstLoad(object sender, RoutedEventArgs e)
     {
         Loaded -= FirstLoad;
+        InitializeTheme();
         InitializeFeatures();
         StartServiceBridge();
         BeginUpdates();
@@ -125,8 +127,8 @@ public partial class MainWindow : Window
     {
         Message.Text = text;
         Banner.Visibility = VisibleIf(text.Length > 0);
-        Banner.Background = warning ? Brushes.MistyRose : Brushes.AliceBlue;
-        Message.Foreground = warning ? Brushes.Maroon : Brushes.MidnightBlue;
+        Banner.Background = (Brush)Resources[warning ? "DangerBg" : "BannerBg"];
+        Message.Foreground = (Brush)Resources[warning ? "DangerFg" : "BannerFg"];
     }
 
     private static string Explain(Exception ex) => ex switch

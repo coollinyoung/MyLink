@@ -121,7 +121,7 @@ public partial class MainWindow
         SingleIp.Visibility = VisibleIf(homeAddresses.Length == 1);
         bool receiving = addressesNow.Length > 0 && !Features.Value.Locked;
         IpSummary.Text = receiver == null ? "●  IP 直連 · 僅連出" : receiving ? "●  IP 直連 · 接收中" : status;
-        IpSummary.Foreground = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(receiving ? "#34D399" : "#94A3B8")!;
+        IpSummary.Foreground = (System.Windows.Media.Brush)Resources[receiving ? "SideOnline" : "SideMuted"];
         RefreshFeatures();
     }
 

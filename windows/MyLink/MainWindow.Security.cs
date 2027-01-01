@@ -27,7 +27,7 @@ public partial class MainWindow
         pendingClear = null;
         ConfirmSecurity.Visibility = Visibility.Collapsed;
         SafetyStatus.Text = text;
-        SafetyStatus.Foreground = error ? Brushes.Firebrick : (Brush)Resources["Quiet"];
+        SafetyStatus.Foreground = (Brush)Resources[error ? "DangerFg" : "Quiet"];
     }
 
     private void MenuTab(object sender, RoutedEventArgs e)
@@ -52,7 +52,8 @@ public partial class MainWindow
         }
         if (sender == FeaturesTab)
         {
-            InfoSafety("功能與權限設定只保存在這台電腦的 Windows 帳戶。分享期間請用通知區停止控制。");
+            InfoSafety("外觀、功能與權限設定只保存在這台電腦的 Windows 帳戶。分享期間請用通知區停止控制。");
+            RefreshThemeCards();
             LoadLaunchSettings();
             LoadPolicy();
             RefreshFeatures();

@@ -2,21 +2,56 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MyLink Personal" Width="1020" Height="740" MinWidth="820" MinHeight="540"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft JhengHei UI"
-        FontSize="15" Foreground="#0F172A" Background="#F8FAFC" Language="zh-TW"
+        FontSize="15" Foreground="{DynamicResource Ink}" Background="{DynamicResource AppBg}" Language="zh-TW"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
     <SolidColorBrush x:Key="Blue" Color="#2563EB"/>
+    <SolidColorBrush x:Key="BlueSoft" Color="#EFF6FF"/>
+    <SolidColorBrush x:Key="BlueSoftFg" Color="#1D4ED8"/>
+    <SolidColorBrush x:Key="BlueTintBorder" Color="#DBEAFE"/>
+    <SolidColorBrush x:Key="AppBg" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SurfaceAlt" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="SurfaceRowAlt" Color="#FAFCFF"/>
+    <SolidColorBrush x:Key="SurfaceBorder" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="Hairline" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="Ink" Color="#0F172A"/>
     <SolidColorBrush x:Key="Quiet" Color="#64748B"/>
-    <SolidColorBrush x:Key="Navy" Color="#131F38"/>
-    <SolidColorBrush x:Key="NavyCard" Color="#1C2C4D"/>
-    <SolidColorBrush x:Key="NavyBorder" Color="#2A3F68"/>
-    <SolidColorBrush x:Key="NavyMuted" Color="#94A3B8"/>
+    <SolidColorBrush x:Key="InputBg" Color="#FBFCFF"/>
+    <SolidColorBrush x:Key="InputBorder" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="ScrollThumb" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="ScrollThumbHover" Color="#94A3B8"/>
+    <SolidColorBrush x:Key="SideBg" Color="#131F38"/>
+    <SolidColorBrush x:Key="SideBorder" Color="#1E2F52"/>
+    <SolidColorBrush x:Key="SideCardBg" Color="#1C2C4D"/>
+    <SolidColorBrush x:Key="SideCardBorder" Color="#2A3F68"/>
+    <SolidColorBrush x:Key="SideInk" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="SideMuted" Color="#94A3B8"/>
+    <SolidColorBrush x:Key="SideAccent" Color="#60A5FA"/>
+    <SolidColorBrush x:Key="SideOnline" Color="#34D399"/>
+    <SolidColorBrush x:Key="SideBtnBg" Color="#253A63"/>
+    <SolidColorBrush x:Key="SideBtnFg" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="SideBtnBorder" Color="#354F82"/>
+    <SolidColorBrush x:Key="SideDangerBg" Color="#3B1F2B"/>
+    <SolidColorBrush x:Key="SideDangerFg" Color="#FCA5A5"/>
+    <SolidColorBrush x:Key="SideDangerBorder" Color="#5C2D3F"/>
+    <SolidColorBrush x:Key="SideNavFg" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="SideScrollThumb" Color="#344C7A"/>
+    <SolidColorBrush x:Key="SideScrollHover" Color="#5071B0"/>
+    <SolidColorBrush x:Key="DangerBg" Color="#FEF2F2"/>
+    <SolidColorBrush x:Key="DangerFg" Color="#B91C1C"/>
+    <SolidColorBrush x:Key="DangerBorder" Color="#FECACA"/>
+    <SolidColorBrush x:Key="ModalFrameBorder" Color="#1E2F52"/>
+    <SolidColorBrush x:Key="SwitchOffBg" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="SwitchOffBorder" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="BannerBg" Color="#EFF6FF"/>
+    <SolidColorBrush x:Key="BannerFg" Color="#1E3A8A"/>
 
-    <!-- Modern ultra-thin 6px rounded scrollbar (light surface) -->
+    <!-- Modern ultra-thin 6px rounded scrollbar (light/workspace surface) -->
     <Style TargetType="ScrollBar">
       <Setter Property="Stylus.IsFlicksEnabled" Value="False"/>
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#CBD5E1"/>
+      <Setter Property="Foreground" Value="{DynamicResource ScrollThumb}"/>
       <Setter Property="Width" Value="10"/>
       <Setter Property="MinWidth" Value="10"/>
       <Setter Property="Template">
@@ -34,14 +69,13 @@
                   <Thumb Focusable="False">
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="Pill" CornerRadius="3"
-                                Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}"/>
+                        <Border x:Name="Pill" CornerRadius="3" Background="{DynamicResource ScrollThumb}"/>
                         <ControlTemplate.Triggers>
                           <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="#94A3B8"/>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource ScrollThumbHover}"/>
                           </Trigger>
                           <Trigger Property="IsDragging" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="#64748B"/>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Quiet}"/>
                           </Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
@@ -65,9 +99,9 @@
       </Setter>
     </Style>
 
-    <!-- Ultra-thin 6px rounded scrollbar for dark navy sidebar -->
+    <!-- Ultra-thin 6px rounded scrollbar for sidebar -->
     <Style x:Key="DarkScrollBar" TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
-      <Setter Property="Foreground" Value="#344C7A"/>
+      <Setter Property="Foreground" Value="{DynamicResource SideScrollThumb}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ScrollBar">
@@ -83,13 +117,13 @@
                   <Thumb Focusable="False">
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="Pill" CornerRadius="3" Width="6" HorizontalAlignment="Center" Background="#344C7A"/>
+                        <Border x:Name="Pill" CornerRadius="3" Background="{DynamicResource SideScrollThumb}"/>
                         <ControlTemplate.Triggers>
                           <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="#5071B0"/>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SideScrollHover}"/>
                           </Trigger>
                           <Trigger Property="IsDragging" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="#6D91D4"/>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SideAccent}"/>
                           </Trigger>
                         </ControlTemplate.Triggers>
                       </ControlTemplate>
@@ -103,21 +137,29 @@
       </Setter>
     </Style>
 
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style x:Key="Title" TargetType="TextBlock">
       <Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="Bold"/>
-      <Setter Property="Foreground" Value="#0F172A"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,0,0,10"/>
     </Style>
     <Style x:Key="Note" TargetType="TextBlock">
       <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="22"/>
-      <Setter Property="Foreground" Value="{StaticResource Quiet}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Quiet}"/>
     </Style>
     <Style x:Key="Label" TargetType="TextBlock">
       <Setter Property="Margin" Value="0,12,0,6"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     </Style>
     <Style TargetType="Button">
-      <Setter Property="Background" Value="#EFF6FF"/><Setter Property="Foreground" Value="#1D4ED8"/>
+      <Setter Property="Background" Value="{DynamicResource BlueSoft}"/><Setter Property="Foreground" Value="{DynamicResource BlueSoftFg}"/>
+      <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Padding" Value="15,9"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Template"><Setter.Value>
@@ -135,14 +177,14 @@
       </Setter.Value></Setter>
     </Style>
     <Style x:Key="DarkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="#253A63"/>
-      <Setter Property="Foreground" Value="#E2E8F0"/>
-      <Setter Property="BorderBrush" Value="#354F82"/>
+      <Setter Property="Background" Value="{DynamicResource SideBtnBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource SideBtnFg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SideBtnBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
     </Style>
     <Style x:Key="DarkNavTab" TargetType="Button">
       <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="#CBD5E1"/>
+      <Setter Property="Foreground" Value="{DynamicResource SideNavFg}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -172,17 +214,38 @@
       </Setter>
     </Style>
     <Style x:Key="HeaderAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="White"/>
-      <Setter Property="Foreground" Value="#334155"/>
-      <Setter Property="BorderBrush" Value="#E2E8F0"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorder}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="13,7"/>
       <Setter Property="Margin" Value="8,0,0,0"/>
       <Setter Property="FontSize" Value="13"/>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{StaticResource Blue}"/>
+      <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="{DynamicResource Blue}"/>
       <Setter Property="Padding" Value="18,11"/>
+    </Style>
+    <Style x:Key="ThemeTileButton" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".9"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".78"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="StartChoice" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -190,8 +253,8 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Frame" Background="White" CornerRadius="12" BorderThickness="1"
-                    BorderBrush="#D6E1F2" Padding="17,16">
+            <Border x:Name="Frame" Background="{DynamicResource Surface}" CornerRadius="12" BorderThickness="1"
+                    BorderBrush="{DynamicResource SurfaceBorder}" Padding="17,16">
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
@@ -203,24 +266,24 @@
                   </Canvas>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="15,0,10,0" VerticalAlignment="Center">
-                  <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold" FontSize="18" Foreground="#172E53"/>
+                  <TextBlock Text="{TemplateBinding Content}" FontWeight="SemiBold" FontSize="18" Foreground="{DynamicResource Ink}"/>
                   <TextBlock Text="{TemplateBinding Tag}" FontSize="14" FontWeight="Normal" Margin="0,4,0,0"
-                             Foreground="{StaticResource Quiet}" TextWrapping="Wrap" LineHeight="20"/>
+                             Foreground="{DynamicResource Quiet}" TextWrapping="Wrap" LineHeight="20"/>
                 </StackPanel>
-                <Path Grid.Column="2" Data="M1,1 L7,7 1,13" VerticalAlignment="Center" Stroke="#57729C"
+                <Path Grid.Column="2" Data="M1,1 L7,7 1,13" VerticalAlignment="Center" Stroke="{DynamicResource Quiet}"
                       StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
               </Grid>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Frame" Property="BorderBrush" Value="#779AFF"/>
-                <Setter TargetName="Frame" Property="Background" Value="#F6F9FF"/>
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Blue}"/>
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SurfaceAlt}"/>
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Blue}"/>
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Blue}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Frame" Property="Background" Value="#EAF0FF"/>
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource BlueSoft}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -228,25 +291,123 @@
       </Setter>
     </Style>
     <Style x:Key="Field" TargetType="Control">
-      <Setter Property="BorderBrush" Value="#BACAE1"/><Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Background" Value="#FBFCFF"/><Setter Property="Padding" Value="10,9"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Padding" Value="10,9"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Control">
           <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
             <ScrollViewer x:Name="PART_ContentHost"/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#2855DF"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Blue}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
-    <Style TargetType="TextBox" BasedOn="{StaticResource Field}"/>
-    <Style TargetType="PasswordBox" BasedOn="{StaticResource Field}"/>
+    <Style TargetType="TextBox" BasedOn="{StaticResource Field}">
+      <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+    </Style>
+    <Style TargetType="PasswordBox" BasedOn="{StaticResource Field}">
+      <Setter Property="CaretBrush" Value="{DynamicResource Ink}"/>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6" Margin="2,1">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource BlueSoftFg}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BlueSoft}"/>
+                <Setter Property="Foreground" Value="{DynamicResource BlueSoftFg}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource InputBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InputBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Padding" Value="10,5"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Frame" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                            BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                            BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                            CornerRadius="8">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="26"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Data="M 0,0 L 4,4 L 8,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                              StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0.72"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Blue}"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Blue}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                Margin="10,0,26,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                        Margin="0,4,0,0" Padding="3" CornerRadius="10"
+                        Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1">
+                  <ScrollViewer SnapsToDevicePixels="True" VerticalScrollBarVisibility="Auto">
+                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value=".48"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Card" TargetType="Border">
-      <Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="#F1F6FF"/>
+      <Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BlueTintBorder}"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="18"/><Setter Property="Margin" Value="0,14,0,4"/>
     </Style>
     <DrawingImage x:Key="Mark">
@@ -267,10 +428,11 @@
       <WrapPanel SizeChanged="TileSizeChanged"/>
     </ItemsPanelTemplate>
     <DataTemplate x:Key="ComputerCard">
-      <Border Margin="0,0,12,14" CornerRadius="14" Background="White" BorderBrush="#E2E8F0" BorderThickness="1">
+      <Border Margin="0,0,12,14" CornerRadius="15" Background="{DynamicResource Surface}"
+              BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1">
         <StackPanel>
           <Grid>
-            <Border Background="{Binding Tile}" CornerRadius="13,13,0,0" Height="108"
+            <Border Background="{Binding Tile}" CornerRadius="14,14,0,0" Height="90"
                     Focusable="{Binding CanConnect}" MouseLeftButtonDown="DesktopMouseDown"
                     KeyDown="DesktopKeyDown" AutomationProperties.Name="{Binding Title}" ToolTip="{Binding Detail}">
               <Border.Style>
@@ -284,18 +446,18 @@
               </Border.Style>
               <Grid>
                 <!-- Lively modern soft sheen over vibrant tile color -->
-                <Border CornerRadius="13,13,0,0" IsHitTestVisible="False">
+                <Border CornerRadius="14,14,0,0" IsHitTestVisible="False">
                   <Border.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                      <GradientStop Color="#2BFFFFFF" Offset="0"/>
+                      <GradientStop Color="#2EFFFFFF" Offset="0"/>
                       <GradientStop Color="#00FFFFFF" Offset="0.5"/>
-                      <GradientStop Color="#260F172A" Offset="1"/>
+                      <GradientStop Color="#240F172A" Offset="1"/>
                     </LinearGradientBrush>
                   </Border.Background>
                 </Border>
                 <!-- Marker pill (本機 / 已記密碼) -->
-                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9,8" CornerRadius="8"
-                        Background="#420F172A" Padding="8,2">
+                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,7" CornerRadius="8"
+                        Background="#420F172A" Padding="7,2">
                   <Border.Style>
                     <Style TargetType="Border">
                       <Style.Triggers>
@@ -305,26 +467,37 @@
                       </Style.Triggers>
                     </Style>
                   </Border.Style>
-                  <TextBlock Text="{Binding Marker}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Marker}" Foreground="White" FontSize="10.5" FontWeight="SemiBold"/>
                 </Border>
-                <!-- Option A modern desktop monitor icon + crisp ID -->
-                <StackPanel VerticalAlignment="Center" Margin="10,4,10,0">
-                  <Canvas Width="38" Height="30" HorizontalAlignment="Center">
-                    <Rectangle Width="36" Height="23" Canvas.Left="1" Canvas.Top="1" RadiusX="3.5" RadiusY="3.5"
-                               Stroke="White" StrokeThickness="2.2" Fill="#1EFFFFFF"/>
-                    <Line X1="19" Y1="24" X2="19" Y2="28.5" Stroke="White" StrokeThickness="2.2"/>
-                    <Line X1="12" Y1="28.5" X2="26" Y2="28.5" Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                  </Canvas>
+                <!-- Compact, cute rounded desktop buddy icon + crisp ID -->
+                <StackPanel VerticalAlignment="Center" Margin="10,3,10,0">
+                  <Border Width="34" Height="27" CornerRadius="11" Background="#32FFFFFF" HorizontalAlignment="Center">
+                    <Canvas Width="22" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                      <!-- Chubby rounded mini-monitor bezel -->
+                      <Rectangle Width="20" Height="13.5" Canvas.Left="1" Canvas.Top="0.5" RadiusX="4.5" RadiusY="4.5" Fill="White"/>
+                      <!-- Tinted inner screen -->
+                      <Rectangle Width="14.5" Height="8.5" Canvas.Left="3.75" Canvas.Top="3" RadiusX="2.5" RadiusY="2.5" Fill="{Binding Tile}"/>
+                      <!-- Cute sparkling eyes, tiny rosy cheeks & happy smile -->
+                      <Ellipse Width="2.0" Height="2.0" Canvas.Left="7.4" Canvas.Top="5.4" Fill="White"/>
+                      <Ellipse Width="2.0" Height="2.0" Canvas.Left="12.6" Canvas.Top="5.4" Fill="White"/>
+                      <Ellipse Width="2.4" Height="1.3" Canvas.Left="5.7" Canvas.Top="7.6" Fill="#C8FDA4AF"/>
+                      <Ellipse Width="2.4" Height="1.3" Canvas.Left="13.9" Canvas.Top="7.6" Fill="#C8FDA4AF"/>
+                      <Path Data="M 8.9,8.4 Q 11,10.1 13.1,8.4" Stroke="White" StrokeThickness="1.25"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                      <!-- Tiny rounded pill base -->
+                      <Rectangle Width="8" Height="2.2" Canvas.Left="7" Canvas.Top="15.2" RadiusX="1.1" RadiusY="1.1" Fill="White"/>
+                    </Canvas>
+                  </Border>
                   <TextBlock Text="{Binding Subtitle}" TextAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                             Foreground="#E8F1FF" FontSize="11.5" Margin="0,5,0,1"/>
-                  <Viewbox StretchDirection="DownOnly" Stretch="Uniform" MaxHeight="22">
-                    <TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextAlignment="Center" Foreground="White" FontSize="15"
+                             Foreground="#EEF5FF" FontSize="11" Margin="0,3,0,0"/>
+                  <Viewbox StretchDirection="DownOnly" Stretch="Uniform" MaxHeight="20">
+                    <TextBlock Text="{Binding Label}" TextWrapping="NoWrap" TextAlignment="Center" Foreground="White" FontSize="14"
                                FontFamily="Consolas, Microsoft JhengHei UI" FontWeight="Bold"/>
                   </Viewbox>
                 </StackPanel>
               </Grid>
             </Border>
-            <Button HorizontalAlignment="Right" VerticalAlignment="Top" Width="28" Height="28" Padding="0"
+            <Button HorizontalAlignment="Right" VerticalAlignment="Top" Width="26" Height="26" Padding="0"
                     Margin="6" Background="#320F172A" Click="StarClick" x:Name="Star"
                     AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
               <Button.Style>
@@ -353,25 +526,25 @@
               </Path>
             </Button>
           </Grid>
-          <DockPanel Margin="12,4,4,4" Height="34">
-            <Ellipse Width="9" Height="9" Fill="{Binding Color}" Margin="0,0,8,0" ToolTip="{Binding Detail}"/>
+          <DockPanel Margin="12,3,4,3" Height="33">
+            <Ellipse Width="8.5" Height="8.5" Fill="{Binding Color}" Margin="0,0,7,0" ToolTip="{Binding Detail}"/>
             <Button DockPanel.Dock="Right" Width="28" Padding="0" Background="Transparent" Click="ShowCardMenu"
                     AutomationProperties.Name="裝置選單" ToolTip="設定別名及管理裝置">
               <StackPanel>
-                <Ellipse Fill="#64748B" Width="3.5" Height="3.5"/>
-                <Ellipse Fill="#64748B" Width="3.5" Height="3.5" Margin="0,3"/>
-                <Ellipse Fill="#64748B" Width="3.5" Height="3.5"/>
+                <Ellipse Fill="{DynamicResource Quiet}" Width="3.5" Height="3.5"/>
+                <Ellipse Fill="{DynamicResource Quiet}" Width="3.5" Height="3.5" Margin="0,3"/>
+                <Ellipse Fill="{DynamicResource Quiet}" Width="3.5" Height="3.5"/>
               </StackPanel>
             </Button>
-            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14.5" Foreground="#0F172A" VerticalAlignment="Center"
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap">
               <TextBlock.ToolTip>
                 <ToolTip Content="{Binding PlacementTarget.Text, RelativeSource={RelativeSource Self}}"/>
               </TextBlock.ToolTip>
             </TextBlock>
           </DockPanel>
-          <TextBlock Text="{Binding GroupTitle}" ToolTip="{Binding GroupTitle}" FontSize="12"
-                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="#64748B" Margin="29,-4,10,8">
+          <TextBlock Text="{Binding GroupTitle}" ToolTip="{Binding GroupTitle}" FontSize="11.5"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Foreground="{DynamicResource Quiet}" Margin="27,-4,10,7">
             <TextBlock.Style>
               <Style TargetType="TextBlock">
                 <Style.Triggers>
@@ -388,25 +561,26 @@
     <Style x:Key="Switch" TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <DockPanel Background="Transparent" Height="36">
               <Border x:Name="Track" DockPanel.Dock="Right" Width="44" Height="24" CornerRadius="12"
-                      Background="#E2E8F0" BorderThickness="1" BorderBrush="#CBD5E1">
+                      Background="{DynamicResource SwitchOffBg}" BorderThickness="1" BorderBrush="{DynamicResource SwitchOffBorder}">
                 <Ellipse x:Name="Knob" Fill="White" Width="18" Height="18" Margin="2,0" HorizontalAlignment="Left"/>
               </Border>
-              <TextBlock DockPanel.Dock="Right" x:Name="State" Margin="10,0" Foreground="{StaticResource Quiet}"
+              <TextBlock DockPanel.Dock="Right" x:Name="State" Margin="10,0" Foreground="{DynamicResource Quiet}"
                          VerticalAlignment="Center" Text="關閉" FontSize="13"/>
               <ContentPresenter VerticalAlignment="Center" TextBlock.FontWeight="SemiBold"/>
             </DockPanel>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="{StaticResource Blue}"/>
-                <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource Blue}"/>
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Blue}"/>
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Blue}"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                 <Setter TargetName="State" Property="Text" Value="開啟"/>
-                <Setter TargetName="State" Property="Foreground" Value="#2563EB"/>
+                <Setter TargetName="State" Property="Foreground" Value="{DynamicResource Blue}"/>
               </Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Opacity" Value=".88"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
@@ -417,28 +591,28 @@
     </Style>
   </Window.Resources>
   <Grid>
-  <Grid x:Name="Dashboard" Background="#F8FAFC">
+  <Grid x:Name="Dashboard" Background="{DynamicResource AppBg}">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="278"/>
       <ColumnDefinition Width="*"/>
     </Grid.ColumnDefinitions>
 
-    <!-- Option B Full-Height Deep Navy Left Sidebar -->
-    <Border Grid.Column="0" Background="{StaticResource Navy}" BorderBrush="#1E2F52" BorderThickness="0,0,1,0">
+    <!-- Full-Height Dynamic-Themed Left Sidebar -->
+    <Border Grid.Column="0" Background="{DynamicResource SideBg}" BorderBrush="{DynamicResource SideBorder}" BorderThickness="0,0,1,0">
       <DockPanel>
         <!-- Brand & Account header -->
-        <Border DockPanel.Dock="Top" Padding="20,18,18,14" BorderBrush="#1E2F52" BorderThickness="0,0,0,1">
+        <Border DockPanel.Dock="Top" Padding="20,18,18,14" BorderBrush="{DynamicResource SideBorder}" BorderThickness="0,0,0,1">
           <StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Image Source="{StaticResource Mark}" Width="32" Height="32"/>
-              <TextBlock Text="MyLink" FontWeight="Bold" FontSize="22" Foreground="White" Margin="10,0,8,0" VerticalAlignment="Center"/>
-              <TextBlock x:Name="BrandSuffix" Text="Personal" FontSize="15" Foreground="#94A3B8" VerticalAlignment="Center"/>
+              <TextBlock Text="MyLink" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource SideInk}" Margin="10,0,8,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="BrandSuffix" Text="Personal" FontSize="15" Foreground="{DynamicResource SideMuted}" VerticalAlignment="Center"/>
             </StackPanel>
             <Border x:Name="AccountBanner" Visibility="Collapsed" Margin="0,12,0,0" Padding="10,8"
-                    Background="#1B2A4A" CornerRadius="10" BorderBrush="#2A3F68" BorderThickness="1">
+                    Background="{DynamicResource SideCardBg}" CornerRadius="10" BorderBrush="{DynamicResource SideCardBorder}" BorderThickness="1">
               <StackPanel>
-                <TextBlock x:Name="AccountRole" FontSize="11.5" Foreground="#60A5FA" FontWeight="SemiBold" TextWrapping="NoWrap"/>
-                <TextBlock x:Name="AccountName" FontSize="13.5" Foreground="#F1F5F9" FontWeight="SemiBold" TextWrapping="NoWrap"
+                <TextBlock x:Name="AccountRole" FontSize="11.5" Foreground="{DynamicResource SideAccent}" FontWeight="SemiBold" TextWrapping="NoWrap"/>
+                <TextBlock x:Name="AccountName" FontSize="13.5" Foreground="{DynamicResource SideInk}" FontWeight="SemiBold" TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
               </StackPanel>
             </Border>
@@ -446,37 +620,37 @@
         </Border>
 
         <!-- Bottom version bar -->
-        <Border DockPanel.Dock="Bottom" Padding="20,11" BorderBrush="#1E2F52" BorderThickness="0,1,0,0">
-          <TextBlock x:Name="VersionLabel" Text="Windows" Foreground="#7C93B8" FontSize="12.5"/>
+        <Border DockPanel.Dock="Bottom" Padding="20,11" BorderBrush="{DynamicResource SideBorder}" BorderThickness="0,1,0,0">
+          <TextBlock x:Name="VersionLabel" Text="Windows" Foreground="{DynamicResource SideMuted}" FontSize="12.5"/>
         </Border>
 
-        <!-- Scrollable sidebar cards with 12px breathing gap away from 6px dark scrollbar -->
+        <!-- Scrollable sidebar cards with 12px breathing gap away from 6px scrollbar -->
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="14,12,4,8">
           <ScrollViewer.Resources>
             <Style TargetType="ScrollBar" BasedOn="{StaticResource DarkScrollBar}"/>
           </ScrollViewer.Resources>
           <StackPanel Margin="2,0,12,4">
-            <Border x:Name="IdCard" Visibility="Collapsed" CornerRadius="14" Background="{StaticResource NavyCard}"
-                    BorderThickness="1" BorderBrush="{StaticResource NavyBorder}" Padding="14,13" Margin="0,0,0,12">
+            <Border x:Name="IdCard" Visibility="Collapsed" CornerRadius="14" Background="{DynamicResource SideCardBg}"
+                    BorderThickness="1" BorderBrush="{DynamicResource SideCardBorder}" Padding="14,13" Margin="0,0,0,12">
               <StackPanel>
                 <DockPanel>
                   <Button x:Name="CopyAssistId" DockPanel.Dock="Right" Content="複製 ID" Padding="9,4"
                           FontSize="12" Click="CopyAssist" IsEnabled="False" Style="{StaticResource DarkButton}"/>
-                  <TextBlock Text="我的裝置 ID" FontWeight="SemiBold" FontSize="13.5" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                  <TextBlock Text="我的裝置 ID" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource SideInk}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock x:Name="MyAssistId" FontSize="24" FontFamily="Consolas" FontWeight="Bold" Margin="0,8,0,0"
-                           Foreground="#60A5FA" Text="--- --- ---" AutomationProperties.Name="我的裝置 ID"/>
-                <TextBlock x:Name="AssistState" FontSize="12.5" Foreground="#94A3B8" Margin="0,3,0,9" Text="ID 連線中…"/>
+                           Foreground="{DynamicResource SideAccent}" Text="--- --- ---" AutomationProperties.Name="我的裝置 ID"/>
+                <TextBlock x:Name="AssistState" FontSize="12.5" Foreground="{DynamicResource SideMuted}" Margin="0,3,0,9" Text="ID 連線中…"/>
                 <CheckBox x:Name="AcceptAssist" Content="接收 ID 連線請求" Click="ChangeAssistPermission"
-                          Foreground="#E2E8F0" FontSize="13" IsEnabled="False"/>
-                <Border BorderBrush="#283C63" BorderThickness="0,1,0,0" Margin="0,11,0,0" Padding="0,9,0,0">
+                          Foreground="{DynamicResource SideInk}" FontSize="13" IsEnabled="False"/>
+                <Border BorderBrush="{DynamicResource SideCardBorder}" BorderThickness="0,1,0,0" Margin="0,11,0,0" Padding="0,9,0,0">
                   <StackPanel>
-                    <TextBlock x:Name="AccessState" FontWeight="SemiBold" FontSize="13" Foreground="#E2E8F0" Text="無人值守　未開啟"/>
+                    <TextBlock x:Name="AccessState" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource SideInk}" Text="無人值守　未開啟"/>
                     <WrapPanel Margin="0,8,0,0">
                       <Button x:Name="EditAccess" Click="EditAccessClick" Content="設定密碼" Padding="10,6" FontSize="12.5"
                               IsEnabled="False" Style="{StaticResource DarkButton}"/>
-                      <Button x:Name="DisableAccess" Click="DisableAccessClick" Content="關閉" Foreground="#FCA5A5"
-                              Background="#3B1F2B" BorderBrush="#5C2D3F" BorderThickness="1" Padding="10,6"
+                      <Button x:Name="DisableAccess" Click="DisableAccessClick" Content="關閉" Foreground="{DynamicResource SideDangerFg}"
+                              Background="{DynamicResource SideDangerBg}" BorderBrush="{DynamicResource SideDangerBorder}" BorderThickness="1" Padding="10,6"
                               Margin="6,0,0,0" FontSize="12.5" Visibility="Collapsed"/>
                     </WrapPanel>
                   </StackPanel>
@@ -484,58 +658,59 @@
               </StackPanel>
             </Border>
 
-            <Border x:Name="IpCard" Visibility="Collapsed" CornerRadius="14" Background="{StaticResource NavyCard}"
-                    BorderThickness="1" BorderBrush="{StaticResource NavyBorder}" Padding="14,13" Margin="0,0,0,12">
+            <Border x:Name="IpCard" Visibility="Collapsed" CornerRadius="14" Background="{DynamicResource SideCardBg}"
+                    BorderThickness="1" BorderBrush="{DynamicResource SideCardBorder}" Padding="14,13" Margin="0,0,0,12">
               <StackPanel>
                 <DockPanel>
                   <Button x:Name="CopyHomeIp" DockPanel.Dock="Right" Content="複製 IP" Padding="9,4"
                           FontSize="12" Click="CopyIp" Style="{StaticResource DarkButton}" ToolTip="複製選取的 IP 位址與自訂連接埠"/>
-                  <TextBlock Text="本機 IP" FontWeight="SemiBold" FontSize="13.5" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                  <TextBlock Text="本機 IP" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource SideInk}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <TextBlock x:Name="SingleIp" Visibility="Collapsed" FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"
-                           Foreground="#60A5FA" Margin="0,8,0,6" Text="{Binding SelectedItem, ElementName=HomeIp}"/>
+                           Foreground="{DynamicResource SideAccent}" Margin="0,8,0,6" Text="{Binding SelectedItem, ElementName=HomeIp}"/>
                 <ComboBox x:Name="HomeIp" FontFamily="Consolas" FontSize="13" Margin="0,8,0,6"
+                          Background="{DynamicResource SideBtnBg}" BorderBrush="{DynamicResource SideBtnBorder}" Foreground="{DynamicResource SideInk}"
                           ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="本機 IP 位址"/>
-                <TextBlock x:Name="IpSummary" FontSize="12.5" Foreground="#94A3B8"/>
+                <TextBlock x:Name="IpSummary" FontSize="12.5" Foreground="{DynamicResource SideMuted}"/>
                 <Button x:Name="IpHostButton" Click="OpenFeatures" Content="IP 接收設定" Margin="0,9,0,0" Padding="10,6"
                         HorizontalAlignment="Left" FontSize="12.5" Style="{StaticResource DarkButton}"/>
               </StackPanel>
             </Border>
 
-            <TextBlock x:Name="Section" Foreground="#60A5FA" FontWeight="SemiBold" FontSize="13" Text="個人服務"/>
-            <TextBlock x:Name="SideTitle" Text="連結你的電腦" FontWeight="Bold" FontSize="22" Foreground="White" Margin="0,6,0,16"/>
+            <TextBlock x:Name="Section" Foreground="{DynamicResource SideAccent}" FontWeight="SemiBold" FontSize="13" Text="個人服務"/>
+            <TextBlock x:Name="SideTitle" Text="連結你的電腦" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource SideInk}" Margin="0,6,0,16"/>
             <Viewbox x:Name="CloudDiagram" Width="204" HorizontalAlignment="Left" Margin="0,4,0,16">
               <Canvas Width="208" Height="141">
-                <Ellipse Fill="#1F3258" Width="134" Height="134" Canvas.Left="37" Canvas.Top="2"/>
-                <Path Stroke="#60A5FA" StrokeThickness="2" StrokeDashArray="2,2" Data="M33 84V50H174V88"/>
-                <Path Stroke="#60A5FA" StrokeThickness="3" Fill="#162544" Data="M82 66 A17 17 0 0 1 80 32 A25 25 0 0 1 128 30 A18 18 0 0 1 128 66Z"/>
-                <Path Stroke="#34D399" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M95 41L102 48L115 34"/>
-                <Path Fill="#1C2C4D" Stroke="#93C5FD" StrokeThickness="3" StrokeLineJoin="Round" Data="M4 83H64V123H4Z M34 123V134 M18 134H50"/>
-                <Path Stroke="#60A5FA" StrokeThickness="3" Fill="#243A66" Data="M16 94H51V112H16Z"/>
-                <Path Stroke="#93C5FD" StrokeThickness="3" StrokeLineJoin="Round" Fill="#1C2C4D" Data="M147 88H201V125H147Z M139 125H207L201 132H146Z"/>
-                <Ellipse Fill="#34D399" Width="11" Height="11" Canvas.Left="168" Canvas.Top="101"/>
+                <Ellipse Fill="{DynamicResource SideCardBg}" Width="134" Height="134" Canvas.Left="37" Canvas.Top="2"/>
+                <Path Stroke="{DynamicResource SideAccent}" StrokeThickness="2" StrokeDashArray="2,2" Data="M33 84V50H174V88"/>
+                <Path Stroke="{DynamicResource SideAccent}" StrokeThickness="3" Fill="{DynamicResource SideBg}" Data="M82 66 A17 17 0 0 1 80 32 A25 25 0 0 1 128 30 A18 18 0 0 1 128 66Z"/>
+                <Path Stroke="{DynamicResource SideOnline}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M95 41L102 48L115 34"/>
+                <Path Fill="{DynamicResource SideCardBg}" Stroke="{DynamicResource SideAccent}" StrokeThickness="3" StrokeLineJoin="Round" Data="M4 83H64V123H4Z M34 123V134 M18 134H50"/>
+                <Path Stroke="{DynamicResource SideAccent}" StrokeThickness="3" Fill="{DynamicResource SideBtnBg}" Data="M16 94H51V112H16Z"/>
+                <Path Stroke="{DynamicResource SideAccent}" StrokeThickness="3" StrokeLineJoin="Round" Fill="{DynamicResource SideCardBg}" Data="M147 88H201V125H147Z M139 125H207L201 132H146Z"/>
+                <Ellipse Fill="{DynamicResource SideOnline}" Width="11" Height="11" Canvas.Left="168" Canvas.Top="101"/>
               </Canvas>
             </Viewbox>
-            <TextBlock x:Name="SideNote" Foreground="#94A3B8" FontSize="12.5" LineHeight="20" Text="每台電腦都使用同一個個人網址。完成配對後，就能在這裡看見彼此的連線狀態。"/>
+            <TextBlock x:Name="SideNote" Foreground="{DynamicResource SideMuted}" FontSize="12.5" LineHeight="20" Text="每台電腦都使用同一個個人網址。完成配對後，就能在這裡看見彼此的連線狀態。"/>
             <StackPanel x:Name="QuickGuide" Visibility="Collapsed">
-              <TextBlock x:Name="ConnectionGuide" Foreground="#94A3B8" FontSize="12.5" LineHeight="20" Text="免登入、免部署。請先核對雙方 ID。無人值守可控制鍵鼠，預設分享系統聲音。請勿把密碼交給陌生人。"/>
+              <TextBlock x:Name="ConnectionGuide" Foreground="{DynamicResource SideMuted}" FontSize="12.5" LineHeight="20" Text="免登入、免部署。請先核對雙方 ID。無人值守可控制鍵鼠，預設分享系統聲音。請勿把密碼交給陌生人。"/>
               <Button x:Name="PersonalMode" Margin="0,16,0,8" Click="ToggleAssist" Content="管理模式" Style="{StaticResource Primary}"/>
-              <TextBlock x:Name="ManagementHint" Foreground="#94A3B8" FontSize="12.5" LineHeight="19" Text="管理自己的電腦、登入或建立個人服務。"/>
+              <TextBlock x:Name="ManagementHint" Foreground="{DynamicResource SideMuted}" FontSize="12.5" LineHeight="19" Text="管理自己的電腦、登入或建立個人服務。"/>
             </StackPanel>
             <StackPanel x:Name="AccountActions" Visibility="Collapsed">
               <Button x:Name="CollabButton" Content="同事協作" Click="StartCollaboration" Margin="0,14,0,8" Style="{StaticResource Primary}"/>
               <Button x:Name="ChangeButton" Content="更換個人網址" Click="Change" Margin="0,0,0,8" Style="{StaticResource DarkButton}"/>
               <Button x:Name="ManageButton" Content="Cloudflare 部署精靈" Click="SetupClick" Visibility="Collapsed" Margin="0,0,0,8" Style="{StaticResource DarkButton}"/>
-              <Button x:Name="LogoutButton" Content="登出本機" Click="Logout" Foreground="#FCA5A5" Background="Transparent"/>
+              <Button x:Name="LogoutButton" Content="登出本機" Click="Logout" Foreground="{DynamicResource SideDangerFg}" Background="Transparent"/>
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
     </Border>
 
-    <!-- Option B Crisp Pure Light Right Workspace -->
-    <DockPanel Grid.Column="1" Background="#F8FAFC">
-      <Border DockPanel.Dock="Top" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,13">
+    <!-- Dynamic-Themed Right Workspace -->
+    <DockPanel Grid.Column="1" Background="{DynamicResource AppBg}">
+      <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="0,0,0,1" Padding="24,13">
         <DockPanel>
           <Button DockPanel.Dock="Right" x:Name="CancelEmailButton" Content="取消登入" Click="CancelEmail" Visibility="Collapsed" Margin="8,0,0,0"/>
           <Button DockPanel.Dock="Right" x:Name="FeatureButton" ToolTip="功能表" AutomationProperties.Name="功能表"
@@ -549,25 +724,25 @@
             <Button x:Name="AssistSwitch" Content="ID 連線" Click="ToggleAssist" Style="{StaticResource HeaderAction}" Visibility="Collapsed"/>
             <Button x:Name="IpSwitch" Content="IP 直連" Click="EnterIp" Style="{StaticResource HeaderAction}" Visibility="Collapsed"/>
           </StackPanel>
-          <Border x:Name="StatusPill" DockPanel.Dock="Left" HorizontalAlignment="Left" Background="#F1F5F9"
-                  BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="18" Padding="12,6">
+          <Border x:Name="StatusPill" DockPanel.Dock="Left" HorizontalAlignment="Left" Background="{DynamicResource SurfaceAlt}"
+                  BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="18" Padding="12,6">
             <StackPanel Orientation="Horizontal">
               <Ellipse x:Name="Dot" Fill="#94A3B8" Width="8" Height="8" Margin="0,0,8,0"/>
-              <TextBlock x:Name="Status" Text="尚未連線" FontSize="13" FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"/>
+              <TextBlock x:Name="Status" Text="尚未連線" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
         </DockPanel>
       </Border>
 
       <Border x:Name="SharingPanel" DockPanel.Dock="Top" Visibility="Collapsed"
-              Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="0,0,0,1" Padding="24,8">
+              Background="{DynamicResource DangerBg}" BorderBrush="{DynamicResource DangerBorder}" BorderThickness="0,0,0,1" Padding="24,8">
         <DockPanel>
           <Button DockPanel.Dock="Right" x:Name="StopControl" Click="StopControlClick" Content="停止控制"
                   Foreground="White" Background="#DC2626" Padding="14,7" FontSize="13.5"/>
           <Button DockPanel.Dock="Right" x:Name="StopSound" Click="StopSoundClick" Content="停止分享聲音"
                   Visibility="Collapsed" Margin="0,0,10,0" Padding="14,7" FontSize="13.5"/>
           <Ellipse Width="9" Height="9" Fill="#DC2626" Margin="0,0,10,0"/>
-          <TextBlock x:Name="SharingLabel" AutomationProperties.LiveSetting="Assertive" Foreground="#991B1B"
+          <TextBlock x:Name="SharingLabel" AutomationProperties.LiveSetting="Assertive" Foreground="{DynamicResource DangerFg}"
                      VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"
                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
@@ -588,7 +763,7 @@
             </Style.Triggers>
           </Style>
         </Grid.Style>
-        <Border Background="White" CornerRadius="16" BorderBrush="#E2E8F0" BorderThickness="1">
+        <Border Background="{DynamicResource Surface}" CornerRadius="16" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1">
           <DockPanel Margin="0,8">
             <Border x:Name="Banner" DockPanel.Dock="Top" Visibility="Collapsed" Padding="14,10" CornerRadius="10" Margin="24,10,24,0">
               <TextBlock x:Name="Message" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
@@ -598,15 +773,15 @@
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="中斷並繼續" Click="ConfirmLeaveDesktop" Foreground="#B91C1C" Margin="8,0,0,0"/>
                 <Button x:Name="StayButton" DockPanel.Dock="Right" Content="取消" Click="StayConnected" Margin="8,0,0,0"/>
-                <TextBlock x:Name="LeaveDesktopText" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
+                <TextBlock x:Name="LeaveDesktopText" Foreground="#78350F" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
-            <Border x:Name="NicknameForm" DockPanel.Dock="Top" Visibility="Collapsed" Background="#EFF6FF"
-                    BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="24,10,24,0">
+            <Border x:Name="NicknameForm" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource BlueSoft}"
+                    BorderBrush="{DynamicResource BlueTintBorder}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="24,10,24,0">
               <StackPanel>
                 <DockPanel>
-                  <TextBlock Text="本機別名" FontWeight="SemiBold" Foreground="{StaticResource Blue}" Margin="0,0,12,0"/>
-                  <TextBlock x:Name="NicknameTarget" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="本機別名" FontWeight="SemiBold" Foreground="{DynamicResource BlueSoftFg}" Margin="0,0,12,0"/>
+                  <TextBlock x:Name="NicknameTarget" Foreground="{DynamicResource Ink}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
                 <DockPanel Margin="0,8,0,0">
                   <Button x:Name="SaveAliasButton" DockPanel.Dock="Right" Content="儲存" Click="SubmitAlias" Padding="13,6"
@@ -617,10 +792,10 @@
                 </DockPanel>
               </StackPanel>
             </Border>
-            <Border x:Name="GroupEditor" DockPanel.Dock="Top" Visibility="Collapsed" Background="#EFF6FF"
-                    BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="24,10,24,0" PreviewKeyDown="GroupEditorKey">
+            <Border x:Name="GroupEditor" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource BlueSoft}"
+                    BorderBrush="{DynamicResource BlueTintBorder}" BorderThickness="1" CornerRadius="10" Padding="14,11" Margin="24,10,24,0" PreviewKeyDown="GroupEditorKey">
               <StackPanel>
-                <TextBlock x:Name="GroupHeading" FontWeight="SemiBold" Foreground="{StaticResource Blue}"/>
+                <TextBlock x:Name="GroupHeading" FontWeight="SemiBold" Foreground="{DynamicResource BlueSoftFg}"/>
                 <DockPanel Margin="0,8,0,0">
                   <Button x:Name="SaveGroupButton" DockPanel.Dock="Right" Click="SubmitGroup" Padding="13,6" Style="{StaticResource Primary}"/>
                   <Button x:Name="CancelGroupButton" Content="取消" DockPanel.Dock="Right" Click="CancelGroup" Padding="13,6" Margin="5,0"/>
@@ -695,7 +870,7 @@
                   </TextBlock.Style>
                 </TextBlock>
                 <Button x:Name="AssistCancel" Content="取消請求" Click="CancelAssist" Visibility="Collapsed" Margin="0,10,0,0"/>
-                <Border x:Name="AssistFooter" BorderBrush="#DFE7F4" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,10,0,0">
+                <Border x:Name="AssistFooter" BorderBrush="{DynamicResource Hairline}" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,10,0,0">
                   <TextBlock x:Name="ConnectionNote" Style="{StaticResource Note}" FontSize="13"/>
                 </Border>
                 <Button x:Name="ClearBlocks" Click="UnblockAssist" HorizontalAlignment="Left" Visibility="Collapsed" Padding="10,6" Margin="0,6,0,0"/>
@@ -748,7 +923,7 @@
                 <TextBlock Style="{StaticResource Note}" Text="請貼上你的 MyLink 服務網址。檢查相容性時不會送出登入資料。"/>
                 <TextBlock Style="{StaticResource Label}" Text="MyLink 服務網址"/>
                 <TextBox x:Name="AddressBox" AutomationProperties.Name="MyLink 服務網址" MaxLength="200" FontFamily="Consolas" FontSize="16"/>
-                <TextBlock FontSize="13" Text="例如 https://mylink.name.workers.dev" Foreground="{StaticResource Quiet}" Margin="0,7,0,18"/>
+                <TextBlock FontSize="13" Text="例如 https://mylink.name.workers.dev" Foreground="{DynamicResource Quiet}" Margin="0,7,0,18"/>
                 <Button x:Name="InspectButton" Content="檢查網址   →" Style="{StaticResource Primary}" Click="CheckAddress"/>
                 <Button x:Name="ResumeButton" Content="返回原服務" Margin="0,10,0,0" Click="Resume" Visibility="Collapsed"/>
                 <Button x:Name="GuestButton" Content="我收到同事邀請" Margin="0,10,0,0" Click="StartCollaboration"/>
@@ -787,7 +962,7 @@
                 <Border x:Name="CollabInfo" Style="{StaticResource Card}" Visibility="Collapsed">
                   <StackPanel>
                     <DockPanel>
-                      <TextBlock x:Name="InviteClock" DockPanel.Dock="Right" Foreground="{StaticResource Quiet}"/>
+                      <TextBlock x:Name="InviteClock" DockPanel.Dock="Right" Foreground="{DynamicResource Quiet}"/>
                       <TextBlock x:Name="InvitePurpose" FontWeight="Bold" Foreground="#2148BB"/>
                     </DockPanel>
                     <TextBlock x:Name="InviteAddress" Style="{StaticResource Note}" FontSize="13" Margin="0,5"/>
@@ -872,7 +1047,7 @@
                 <Border x:Name="PairCard" Style="{StaticResource Card}" Visibility="Collapsed">
                   <StackPanel>
                     <TextBlock Text="在自己的另一台電腦輸入相同網址與配對碼。請勿將配對碼提供給同事。" Style="{StaticResource Note}"/>
-                    <TextBlock x:Name="PairText" FontFamily="Consolas" FontSize="22" Foreground="{StaticResource Blue}" Margin="0,10"/>
+                    <TextBlock x:Name="PairText" FontFamily="Consolas" FontSize="22" Foreground="{DynamicResource Blue}" Margin="0,10"/>
                     <WrapPanel>
                       <Button Content="複製配對碼" Click="CopyPair" Background="White"/>
                       <Button Content="取消配對" Click="CancelPair" Background="Transparent"/>
@@ -904,10 +1079,10 @@
     </DockPanel>
   </Grid>
 
-  <!-- Option B Matching Settings Modal: Deep Navy Left Navigation Rail + Crisp Bright Cards -->
+  <!-- Dynamic-Themed Settings Modal: Matching Left Navigation Rail + 4 Tabs -->
   <Grid x:Name="FeatureMenu" Visibility="Collapsed" Background="#780B1325" PreviewKeyDown="FeatureKey"
         KeyboardNavigation.TabNavigation="Cycle">
-    <Border Background="White" CornerRadius="18" BorderBrush="#1E2F52" BorderThickness="1"
+    <Border Background="{DynamicResource Surface}" CornerRadius="18" BorderBrush="{DynamicResource ModalFrameBorder}" BorderThickness="1"
             Margin="22" MaxWidth="920" MaxHeight="660">
       <Grid>
         <Grid.ColumnDefinitions>
@@ -915,19 +1090,20 @@
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- Deep Navy Left Vertical Navigation Rail -->
-        <Border Grid.Column="0" Background="{StaticResource Navy}" CornerRadius="17,0,0,17" Padding="14,20,14,16">
+        <!-- Dynamic-Themed Left Vertical Navigation Rail -->
+        <Border Grid.Column="0" Background="{DynamicResource SideBg}" BorderBrush="{DynamicResource SideBorder}"
+                BorderThickness="0,0,1,0" CornerRadius="17,0,0,17" Padding="14,20,14,16">
           <DockPanel>
             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,22" VerticalAlignment="Center">
               <Image Source="{StaticResource Mark}" Width="24" Height="24"/>
-              <TextBlock Text="功能表" FontSize="19" FontWeight="Bold" Foreground="White" Margin="9,0,0,0" VerticalAlignment="Center"/>
+              <TextBlock Text="功能表" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource SideInk}" Margin="9,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
-            <Border DockPanel.Dock="Bottom" Background="{StaticResource NavyCard}" BorderBrush="{StaticResource NavyBorder}"
+            <Border DockPanel.Dock="Bottom" Background="{DynamicResource SideCardBg}" BorderBrush="{DynamicResource SideCardBorder}"
                     BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="4,10,4,0">
               <DockPanel>
-                <TextBlock Text="版本" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                <TextBlock Text="版本" FontSize="12" Foreground="{DynamicResource SideMuted}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="MenuVersionBadge" DockPanel.Dock="Right" FontSize="12.5" FontWeight="SemiBold"
-                           Foreground="#93C5FD" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                           Foreground="{DynamicResource SideAccent}" FontFamily="Consolas" HorizontalAlignment="Right" VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
             <StackPanel>
@@ -939,24 +1115,24 @@
           </DockPanel>
         </Border>
 
-        <!-- Right Crisp Light Content Area -->
-        <Border Grid.Column="1" Background="#F8FAFC" CornerRadius="0,17,17,0">
+        <!-- Dynamic-Themed Right Content Area -->
+        <Border Grid.Column="1" Background="{DynamicResource AppBg}" CornerRadius="0,17,17,0">
           <DockPanel>
-            <Border DockPanel.Dock="Top" Background="White" CornerRadius="0,17,0,0" BorderBrush="#E2E8F0"
+            <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" CornerRadius="0,17,0,0" BorderBrush="{DynamicResource SurfaceBorder}"
                     BorderThickness="0,0,0,1" Padding="24,15">
               <DockPanel>
                 <Button x:Name="CloseMenu" DockPanel.Dock="Right" Content="完成" Click="CloseFeatures"
                         Style="{StaticResource Primary}" Padding="18,8" AutomationProperties.Name="關閉設定"/>
                 <TextBlock x:Name="MenuPageTitle" Text="功能開關" FontSize="21" FontWeight="Bold"
-                           Foreground="#0F172A" VerticalAlignment="Center"/>
+                           Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
 
-            <Border DockPanel.Dock="Bottom" Background="White" CornerRadius="0,0,17,0" BorderBrush="#E2E8F0"
+            <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" CornerRadius="0,0,17,0" BorderBrush="{DynamicResource SurfaceBorder}"
                     BorderThickness="0,1,0,0" Padding="24,11">
               <DockPanel>
-                <Button DockPanel.Dock="Right" x:Name="ConfirmSecurity" Foreground="#B91C1C" Background="#FEF2F2"
-                        BorderBrush="#FECACA" BorderThickness="1" Visibility="Collapsed" Content="確認清除"
+                <Button DockPanel.Dock="Right" x:Name="ConfirmSecurity" Foreground="{DynamicResource DangerFg}" Background="{DynamicResource DangerBg}"
+                        BorderBrush="{DynamicResource DangerBorder}" BorderThickness="1" Visibility="Collapsed" Content="確認清除"
                         Click="ConfirmClear" Margin="12,0,0,0" Padding="14,7"/>
                 <TextBlock x:Name="SafetyStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Note}"
                            FontSize="13" VerticalAlignment="Center"/>
@@ -967,29 +1143,166 @@
               <!-- Tab 1: 功能開關 -->
               <ScrollViewer x:Name="FeatureScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,14,4">
-                  <!-- Card 1: 啟動與視窗 -->
-                  <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                  <!-- Card 0: 外觀與佈景主題 -->
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,12">
                     <StackPanel>
-                      <TextBlock Text="啟動與視窗" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10"/>
+                      <TextBlock Text="外觀與佈景主題" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
+                      <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,3,0,12" Text="即時切換主畫面與功能表配色，設定會自動保存於本機。"/>
+                      <UniformGrid Columns="4">
+                        <!-- Theme 1: 深海旗艦 -->
+                        <Button x:Name="ThemeNavyButton" Tag="navy" Click="SelectThemeClick" Style="{StaticResource ThemeTileButton}" Margin="0,0,8,0">
+                          <StackPanel>
+                            <Grid Height="58">
+                              <Border CornerRadius="8" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" ClipToBounds="True">
+                                <Grid>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="32*"/><ColumnDefinition Width="68*"/></Grid.ColumnDefinitions>
+                                  <Border Background="#131F38" CornerRadius="7,0,0,7" Padding="4">
+                                    <StackPanel VerticalAlignment="Center">
+                                      <Border Height="6" CornerRadius="2" Background="#60A5FA" Margin="0,0,0,4"/>
+                                      <Border Height="12" CornerRadius="3" Background="#1C2C4D"/>
+                                    </StackPanel>
+                                  </Border>
+                                  <Grid Grid.Column="1" Margin="5">
+                                    <Grid.RowDefinitions><RowDefinition Height="10"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Background="#2563EB" CornerRadius="3" Width="22" HorizontalAlignment="Right"/>
+                                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,4,0,0">
+                                      <Border Background="#2563EB" CornerRadius="4" Margin="0,0,3,0"/>
+                                      <Border Background="#10B981" CornerRadius="4" Margin="3,0,0,0"/>
+                                    </UniformGrid>
+                                  </Grid>
+                                </Grid>
+                              </Border>
+                              <Border x:Name="ThemeNavyCheck" Width="18" Height="18" CornerRadius="9" Background="#2563EB"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0">
+                                <TextBlock Text="✓" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                            </Grid>
+                            <TextBlock Text="深海旗艦" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                          </StackPanel>
+                        </Button>
+
+                        <!-- Theme 2: 極光霧藍 -->
+                        <Button x:Name="ThemeMistButton" Tag="mist" Click="SelectThemeClick" Style="{StaticResource ThemeTileButton}" Margin="0,0,8,0">
+                          <StackPanel>
+                            <Grid Height="58">
+                              <Border CornerRadius="8" Background="#F3F6FA" BorderBrush="#CBD5E1" BorderThickness="1" ClipToBounds="True">
+                                <Grid>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="32*"/><ColumnDefinition Width="68*"/></Grid.ColumnDefinitions>
+                                  <Border Background="#EBF1F9" CornerRadius="7,0,0,7" Padding="4">
+                                    <StackPanel VerticalAlignment="Center">
+                                      <Border Height="6" CornerRadius="2" Background="#2F5BEA" Margin="0,0,0,4"/>
+                                      <Border Height="12" CornerRadius="3" Background="White"/>
+                                    </StackPanel>
+                                  </Border>
+                                  <Grid Grid.Column="1" Margin="5">
+                                    <Grid.RowDefinitions><RowDefinition Height="10"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Background="#2F5BEA" CornerRadius="3" Width="22" HorizontalAlignment="Right"/>
+                                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,4,0,0">
+                                      <Border Background="#0EA5E9" CornerRadius="4" Margin="0,0,3,0"/>
+                                      <Border Background="#8B5CF6" CornerRadius="4" Margin="3,0,0,0"/>
+                                    </UniformGrid>
+                                  </Grid>
+                                </Grid>
+                              </Border>
+                              <Border x:Name="ThemeMistCheck" Visibility="Collapsed" Width="18" Height="18" CornerRadius="9" Background="#2F5BEA"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0">
+                                <TextBlock Text="✓" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                            </Grid>
+                            <TextBlock Text="極光霧藍" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                          </StackPanel>
+                        </Button>
+
+                        <!-- Theme 3: 午夜暗影 -->
+                        <Button x:Name="ThemeMidnightButton" Tag="midnight" Click="SelectThemeClick" Style="{StaticResource ThemeTileButton}" Margin="0,0,8,0">
+                          <StackPanel>
+                            <Grid Height="58">
+                              <Border CornerRadius="8" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" ClipToBounds="True">
+                                <Grid>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="32*"/><ColumnDefinition Width="68*"/></Grid.ColumnDefinitions>
+                                  <Border Background="#090E1A" CornerRadius="7,0,0,7" Padding="4">
+                                    <StackPanel VerticalAlignment="Center">
+                                      <Border Height="6" CornerRadius="2" Background="#38BDF8" Margin="0,0,0,4"/>
+                                      <Border Height="12" CornerRadius="3" Background="#141D2F"/>
+                                    </StackPanel>
+                                  </Border>
+                                  <Grid Grid.Column="1" Margin="5">
+                                    <Grid.RowDefinitions><RowDefinition Height="10"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Background="#3B82F6" CornerRadius="3" Width="22" HorizontalAlignment="Right"/>
+                                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,4,0,0">
+                                      <Border Background="#1E293B" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="4" Margin="0,0,3,0"/>
+                                      <Border Background="#1E293B" BorderBrush="#EC4899" BorderThickness="1" CornerRadius="4" Margin="3,0,0,0"/>
+                                    </UniformGrid>
+                                  </Grid>
+                                </Grid>
+                              </Border>
+                              <Border x:Name="ThemeMidnightCheck" Visibility="Collapsed" Width="18" Height="18" CornerRadius="9" Background="#3B82F6"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0">
+                                <TextBlock Text="✓" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                            </Grid>
+                            <TextBlock Text="午夜暗影" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                          </StackPanel>
+                        </Button>
+
+                        <!-- Theme 4: 森霧翡翠 -->
+                        <Button x:Name="ThemeForestButton" Tag="forest" Click="SelectThemeClick" Style="{StaticResource ThemeTileButton}">
+                          <StackPanel>
+                            <Grid Height="58">
+                              <Border CornerRadius="8" Background="#F5F8F7" BorderBrush="#C5DBD5" BorderThickness="1" ClipToBounds="True">
+                                <Grid>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="32*"/><ColumnDefinition Width="68*"/></Grid.ColumnDefinitions>
+                                  <Border Background="#122B27" CornerRadius="7,0,0,7" Padding="4">
+                                    <StackPanel VerticalAlignment="Center">
+                                      <Border Height="6" CornerRadius="2" Background="#5EEAD4" Margin="0,0,0,4"/>
+                                      <Border Height="12" CornerRadius="3" Background="#1A3B35"/>
+                                    </StackPanel>
+                                  </Border>
+                                  <Grid Grid.Column="1" Margin="5">
+                                    <Grid.RowDefinitions><RowDefinition Height="10"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Background="#0D9488" CornerRadius="3" Width="22" HorizontalAlignment="Right"/>
+                                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,4,0,0">
+                                      <Border Background="#10B981" CornerRadius="4" Margin="0,0,3,0"/>
+                                      <Border Background="#F59E0B" CornerRadius="4" Margin="3,0,0,0"/>
+                                    </UniformGrid>
+                                  </Grid>
+                                </Grid>
+                              </Border>
+                              <Border x:Name="ThemeForestCheck" Visibility="Collapsed" Width="18" Height="18" CornerRadius="9" Background="#0D9488"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0">
+                                <TextBlock Text="✓" Foreground="White" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                            </Grid>
+                            <TextBlock Text="森霧翡翠" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" HorizontalAlignment="Center" Margin="0,7,0,0"/>
+                          </StackPanel>
+                        </Button>
+                      </UniformGrid>
+                    </StackPanel>
+                  </Border>
+
+                  <!-- Card 1: 啟動與視窗 -->
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                    <StackPanel>
+                      <TextBlock Text="啟動與視窗" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
                       <CheckBox x:Name="AutoStart" Content="登入 Windows 時自動啟動" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="只套用到目前帳戶。若 Windows 已停用，請到「設定 → 應用程式 → 啟動」開啟。"/>
-                      <Border Height="1" Background="#F1F5F9" Margin="0,11,0,10"/>
+                      <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,11,0,10"/>
                       <CheckBox x:Name="StartInTray" Content="啟動時縮小至通知區" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="手動開啟也適用。按通知區圖示或再次開啟 MyLink 即可還原。"/>
-                      <TextBlock x:Name="LaunchNotice" Visibility="Collapsed" Foreground="#B91C1C" FontSize="13" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+                      <TextBlock x:Name="LaunchNotice" Visibility="Collapsed" Foreground="{DynamicResource DangerFg}" FontSize="13" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                   </Border>
 
                   <!-- Card 2: 連線方式 -->
-                  <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
                     <StackPanel>
-                      <TextBlock Text="連線方式" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10"/>
+                      <TextBlock Text="連線方式" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
                       <CheckBox x:Name="IdFeature" Content="ID 連線" Style="{StaticResource Switch}" Click="FeatureClick"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="透過 ID 中心連線。關閉後會暫停 ID 請求和無人值守。"/>
-                      <Border Height="1" Background="#F1F5F9" Margin="0,11,0,10"/>
+                      <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,11,0,10"/>
                       <CheckBox x:Name="IpFeature" Content="IP 直連" Style="{StaticResource Switch}" Click="FeatureClick"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="直接連到私有 IPv4 位址，可離線使用。關閉會停止接收並清除本機的 IP 直連密碼。"/>
-                      <Border x:Name="IpOptions" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,10,0,0">
+                      <Border x:Name="IpOptions" Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,10,0,0">
                         <StackPanel>
                           <CheckBox x:Name="ReceiveIp" Content="允許他人連入本機" Style="{StaticResource Switch}" Click="ReceiveIpClick"/>
                           <TextBlock x:Name="ListenerInfo" Style="{StaticResource Note}" FontSize="13" Margin="0,3,0,6"/>
@@ -999,23 +1312,24 @@
                           </DockPanel>
                           <Button x:Name="EditIp" Click="EditIpClick" Content="變更密碼或連接埠" FontSize="13.5" Padding="12,7" HorizontalAlignment="Left"/>
                           <StackPanel x:Name="IpSetup" Visibility="Collapsed">
-                            <TextBlock FontWeight="SemiBold" Text="IP 直連專用密碼" Margin="0,8,0,4"/>
+                            <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Text="IP 直連專用密碼" Margin="0,8,0,4"/>
                             <TextBlock Style="{StaticResource Note}" Text="至少 8 碼，含大寫英文字母和符號。知道密碼即可直接控制本機、分享系統聲音及使用剪貼簿。" FontSize="13"/>
                             <PasswordBox x:Name="NewIpPassword" MaxLength="256" Margin="0,6" AutomationProperties.Name="IP 直連專用密碼"/>
-                            <TextBlock Text="再次輸入密碼" FontSize="14"/>
+                            <TextBlock Text="再次輸入密碼" Foreground="{DynamicResource Ink}" FontSize="14"/>
                             <PasswordBox x:Name="RepeatIpPassword" MaxLength="256" Margin="0,4,0,8" AutomationProperties.Name="確認 IP 直連密碼"/>
                             <DockPanel>
                               <TextBox x:Name="IpPort" DockPanel.Dock="Right" Width="94" MaxLength="5" FontFamily="Consolas" AutomationProperties.Name="TCP 連接埠"/>
-                              <TextBlock Text="TCP 連接埠" VerticalAlignment="Center" FontSize="14"/>
+                              <TextBlock Text="TCP 連接埠" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" FontSize="14"/>
                             </DockPanel>
                             <WrapPanel Margin="0,12,0,0">
                               <Button x:Name="SaveIp" Content="儲存並接收" Click="SaveIpClick" Style="{StaticResource Primary}" Padding="14,8"/>
-                              <Button x:Name="CancelIpSetup" Content="取消" Click="CancelIpClick" Margin="8,0,0,0" Padding="14,8" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"/>
+                              <Button x:Name="CancelIpSetup" Content="取消" Click="CancelIpClick" Margin="8,0,0,0" Padding="14,8"
+                                      Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1"/>
                             </WrapPanel>
                           </StackPanel>
                         </StackPanel>
                       </Border>
-                      <TextBlock x:Name="FeatureStatus" Foreground="#B91C1C" AutomationProperties.LiveSetting="Polite" FontSize="13" Margin="0,8,0,0">
+                      <TextBlock x:Name="FeatureStatus" Foreground="{DynamicResource DangerFg}" AutomationProperties.LiveSetting="Polite" FontSize="13" Margin="0,8,0,0">
                         <TextBlock.Style>
                           <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
                             <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
@@ -1026,11 +1340,11 @@
                   </Border>
 
                   <!-- Card 3: 遠端分享權限 -->
-                  <Border x:Name="PolicyCard" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
+                  <Border x:Name="PolicyCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
                     <StackPanel>
-                      <TextBlock Text="遠端分享權限" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
+                      <TextBlock Text="遠端分享權限" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,3,0,10" Text="此電腦被連入時，ID、IP 和管理模式都遵守以下限制。變更會自動儲存。"/>
-                      <Border Background="#EFF6FF" BorderBrush="#DBEAFE" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                      <Border Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource BlueTintBorder}" BorderThickness="1" CornerRadius="10" Padding="14,10">
                         <StackPanel>
                           <CheckBox x:Name="ShareScreen" Content="允許觀看本機畫面" Style="{StaticResource Switch}" Click="SetPolicy"/>
                           <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="關閉後拒絕所有遠端桌面連入，仍可連到其他電腦。"/>
@@ -1040,7 +1354,7 @@
                         <CheckBox x:Name="ShareInput" Content="允許鍵盤與滑鼠操作" Margin="0,8" Style="{StaticResource Switch}" Click="SetPolicy"/>
                         <CheckBox x:Name="ShareAudio" Content="允許分享系統聲音" Style="{StaticResource Switch}" Click="SetPolicy"/>
                         <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="一般 ID 請求與僅觀看不分享聲音。不擷取麥克風。"/>
-                        <Border Height="1" Background="#F1F5F9" Margin="0,12,0,8"/>
+                        <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,12,0,8"/>
                         <StackPanel x:Name="ClipboardOptions">
                           <CheckBox x:Name="ShareText" Content="雙向複製文字" Style="{StaticResource Switch}" Click="SetPolicy"/>
                           <CheckBox x:Name="ShareImport" Content="允許傳入檔案與資料夾到本機" Style="{StaticResource Switch}" Click="SetPolicy" Margin="0,8"/>
@@ -1057,19 +1371,19 @@
               <ScrollViewer x:Name="SecurityTabPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,14,4">
                   <!-- Card 1: 一次性密碼 -->
-                  <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14">
                     <StackPanel>
-                      <TextBlock Text="一次性密碼" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
+                      <TextBlock Text="一次性密碼" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,4,0,12" Text="請將本機 ID 和一次性密碼交給已核對身分的協助者。對方勾選「使用密碼連線」即可連入，不需再次確認。"/>
-                      <Border Background="#EFF6FF" BorderBrush="#DBEAFE" BorderThickness="1" CornerRadius="12" Padding="18,14">
+                      <Border Background="{DynamicResource BlueSoft}" BorderBrush="{DynamicResource BlueTintBorder}" BorderThickness="1" CornerRadius="12" Padding="18,14">
                         <StackPanel HorizontalAlignment="Center">
-                          <TextBlock x:Name="CodeDevice" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="#1E3A8A"/>
-                          <TextBlock x:Name="CodeText" FontSize="28" Margin="0,8" FontFamily="Consolas" FontWeight="Bold" Foreground="#1D4ED8" HorizontalAlignment="Center"/>
+                          <TextBlock x:Name="CodeDevice" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+                          <TextBlock x:Name="CodeText" FontSize="28" Margin="0,8" FontFamily="Consolas" FontWeight="Bold" Foreground="{DynamicResource BlueSoftFg}" HorizontalAlignment="Center"/>
                           <TextBlock x:Name="CodeNote" Style="{StaticResource Note}" FontSize="13" HorizontalAlignment="Center"/>
                           <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
                             <Button x:Name="CreateCode" Click="MakeCode" Content="產生一次性密碼" Style="{StaticResource Primary}"/>
-                            <Button x:Name="RevokeCode" Click="CancelCode" Content="立即作廢" Margin="8,0,0,0" Background="White"
-                                    BorderBrush="#FECACA" BorderThickness="1" Foreground="#B91C1C"/>
+                            <Button x:Name="RevokeCode" Click="CancelCode" Content="立即作廢" Margin="8,0,0,0" Background="{DynamicResource Surface}"
+                                    BorderBrush="{DynamicResource DangerBorder}" BorderThickness="1" Foreground="{DynamicResource DangerFg}"/>
                           </StackPanel>
                         </StackPanel>
                       </Border>
@@ -1079,9 +1393,9 @@
                   </Border>
 
                   <!-- Card 2: 已信任裝置 -->
-                  <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
                     <StackPanel>
-                      <TextBlock Text="已信任裝置" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10"/>
+                      <TextBlock Text="已信任裝置" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
                       <CheckBox x:Name="TrustedOnly" Content="只接受已信任 ID 連入" Style="{StaticResource Switch}" Click="SetPolicy"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="仍需本人同意或密碼驗證，封鎖優先。清單空白時開啟會拒絕所有 ID 連入。IP 與管理模式各自驗證。"/>
                       <Grid Margin="0,12,0,8">
@@ -1091,23 +1405,25 @@
                         <TextBox x:Name="TrustId" MaxLength="15" Margin="0,0,8,0" AutomationProperties.Name="要信任的九位數 ID" FontFamily="Consolas"/>
                         <Button Grid.Column="1" Margin="0,0,14,0" Content="加入信任" x:Name="TrustAdd" Click="TrustChange" Style="{StaticResource Primary}" Padding="14,8"/>
                         <ComboBox Grid.Column="2" x:Name="TrustList" Margin="0,0,8,0" AutomationProperties.Name="已信任 ID"/>
-                        <Button Grid.Column="3" x:Name="TrustRemove" Content="移除信任" Click="TrustChange" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"/>
+                        <Button Grid.Column="3" x:Name="TrustRemove" Content="移除信任" Click="TrustChange"
+                                Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1"/>
                       </Grid>
                       <TextBlock x:Name="TrustSummary" Style="{StaticResource Note}" FontSize="13"/>
                     </StackPanel>
                   </Border>
 
                   <!-- Card 3: 這台電腦記住的密碼 -->
-                  <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
+                  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,12,0,0">
                     <StackPanel>
-                      <TextBlock FontWeight="Bold" FontSize="15" Foreground="#0F172A" Text="這台電腦記住的密碼"/>
+                      <TextBlock FontWeight="Bold" FontSize="15" Foreground="{DynamicResource Ink}" Text="這台電腦記住的密碼"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,4,0,0" Text="包括已停用連線方式的 ID 與 IP。忘記密碼會保留卡片、分組與別名，不變更本機接收密碼。"/>
                       <DockPanel Margin="0,10,0,0">
-                        <Button DockPanel.Dock="Right" Content="忘記此筆" x:Name="ForgetOne" Click="RemovePassword" Background="White" BorderBrush="#E2E8F0" BorderThickness="1"/>
+                        <Button DockPanel.Dock="Right" Content="忘記此筆" x:Name="ForgetOne" Click="RemovePassword"
+                                Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1"/>
                         <ComboBox x:Name="SavedDevices" Margin="0,0,10,0" DisplayMemberPath="Label" AutomationProperties.Name="已記住密碼的裝置"/>
                       </DockPanel>
-                      <Button x:Name="ForgetAll" HorizontalAlignment="Left" Content="清除所有已記住的密碼" Foreground="#B91C1C"
-                              Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" Margin="0,12,0,0" Click="AskClear"/>
+                      <Button x:Name="ForgetAll" HorizontalAlignment="Left" Content="清除所有已記住的密碼" Foreground="{DynamicResource DangerFg}"
+                              Background="{DynamicResource DangerBg}" BorderBrush="{DynamicResource DangerBorder}" BorderThickness="1" Margin="0,12,0,0" Click="AskClear"/>
                     </StackPanel>
                   </Border>
                 </StackPanel>
@@ -1116,25 +1432,26 @@
               <!-- Tab 3: 連線紀錄 -->
               <DockPanel x:Name="HistoryPage" Visibility="Collapsed" Margin="0,0,14,0">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                  <Button x:Name="EraseLog" Content="清除歷程" DockPanel.Dock="Right" Foreground="#B91C1C" Background="#FEF2F2"
-                          BorderBrush="#FECACA" BorderThickness="1" Padding="13,7" Click="AskClear"/>
+                  <Button x:Name="EraseLog" Content="清除歷程" DockPanel.Dock="Right" Foreground="{DynamicResource DangerFg}" Background="{DynamicResource DangerBg}"
+                          BorderBrush="{DynamicResource DangerBorder}" BorderThickness="1" Padding="13,7" Click="AskClear"/>
                   <ComboBox x:Name="DirectionFilter" DockPanel.Dock="Left" SelectedIndex="0" SelectionChanged="FilterLog" Width="116" AutomationProperties.Name="連線方向">
                     <ComboBoxItem Content="全部方向"/><ComboBoxItem Content="連入"/><ComboBoxItem Content="連出"/>
                   </ComboBox>
                   <TextBlock x:Name="LogCount" Style="{StaticResource Note}" FontSize="13.5" Margin="12,0" VerticalAlignment="Center"/>
                 </DockPanel>
-                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="2">
+                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="2">
                   <DataGrid x:Name="HistoryRows" IsReadOnly="True" CanUserAddRows="False" CanUserResizeRows="False" CanUserReorderColumns="False"
-                            AutoGenerateColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#F1F5F9"
-                            BorderThickness="0" Background="White" RowHeight="42" ColumnHeaderHeight="36" AlternatingRowBackground="#FAFCFF"
-                            FontSize="13" Foreground="#0F172A" ClipboardCopyMode="None" AutomationProperties.Name="連線歷程">
+                            AutoGenerateColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Hairline}"
+                            BorderThickness="0" Background="{DynamicResource Surface}" RowBackground="{DynamicResource Surface}"
+                            RowHeight="42" ColumnHeaderHeight="36" AlternatingRowBackground="{DynamicResource SurfaceRowAlt}"
+                            FontSize="13" Foreground="{DynamicResource Ink}" ClipboardCopyMode="None" AutomationProperties.Name="連線歷程">
                     <DataGrid.Resources>
                       <Style TargetType="DataGridColumnHeader">
-                        <Setter Property="Background" Value="#F8FAFC"/>
-                        <Setter Property="Foreground" Value="#475569"/>
+                        <Setter Property="Background" Value="{DynamicResource SurfaceAlt}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource Quiet}"/>
                         <Setter Property="FontWeight" Value="SemiBold"/>
                         <Setter Property="Padding" Value="8,0"/>
-                        <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorder}"/>
                         <Setter Property="BorderThickness" Value="0,0,0,1"/>
                       </Style>
                       <Style TargetType="DataGridCell">
@@ -1183,13 +1500,13 @@
                   <ItemsControl x:Name="ChangelogRows">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <Border Background="White" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,12">
+                        <Border Background="{DynamicResource Surface}" BorderThickness="1" CornerRadius="14" Padding="18,14" Margin="0,0,0,12">
                           <Border.Style>
                             <Style TargetType="Border">
-                              <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                              <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorder}"/>
                               <Style.Triggers>
                                 <DataTrigger Binding="{Binding Current}" Value="True">
-                                  <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                  <Setter Property="BorderBrush" Value="{DynamicResource Blue}"/>
                                 </DataTrigger>
                               </Style.Triggers>
                             </Style>
@@ -1199,10 +1516,10 @@
                               <Border CornerRadius="8" Padding="9,3" VerticalAlignment="Center">
                                 <Border.Style>
                                   <Style TargetType="Border">
-                                    <Setter Property="Background" Value="#EFF6FF"/>
+                                    <Setter Property="Background" Value="{DynamicResource BlueSoft}"/>
                                     <Style.Triggers>
                                       <DataTrigger Binding="{Binding Current}" Value="True">
-                                        <Setter Property="Background" Value="#2563EB"/>
+                                        <Setter Property="Background" Value="{DynamicResource Blue}"/>
                                       </DataTrigger>
                                     </Style.Triggers>
                                   </Style>
@@ -1210,7 +1527,7 @@
                                 <TextBlock Text="{Binding Version}" FontFamily="Consolas" FontSize="12" FontWeight="Bold">
                                   <TextBlock.Style>
                                     <Style TargetType="TextBlock">
-                                      <Setter Property="Foreground" Value="#1D4ED8"/>
+                                      <Setter Property="Foreground" Value="{DynamicResource BlueSoftFg}"/>
                                       <Style.Triggers>
                                         <DataTrigger Binding="{Binding Current}" Value="True">
                                           <Setter Property="Foreground" Value="White"/>
@@ -1233,14 +1550,14 @@
                                 </Border.Style>
                                 <TextBlock Text="目前版本" FontSize="11.5" FontWeight="SemiBold" Foreground="#047857"/>
                               </Border>
-                              <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" Foreground="#0F172A" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                              <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                             <ItemsControl ItemsSource="{Binding Highlights}">
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                   <DockPanel Margin="4,0,0,4">
-                                    <TextBlock DockPanel.Dock="Left" Text="•" Foreground="#2563EB" FontWeight="Bold" Margin="0,0,8,0"/>
-                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" Foreground="#475569" LineHeight="20"/>
+                                    <TextBlock DockPanel.Dock="Left" Text="•" Foreground="{DynamicResource Blue}" FontWeight="Bold" Margin="0,0,8,0"/>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Quiet}" LineHeight="20"/>
                                   </DockPanel>
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>

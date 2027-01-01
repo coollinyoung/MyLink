@@ -557,4 +557,115 @@ internal static partial class Program
             try { Directory.Delete(dir, true); } catch { }
         }
     }
+
+    private static void ThemeTests(string? previewDir)
+    {
+        var dir = Directory.CreateTempSubdirectory("MyLink-Theme-");
+        string themeFile = Path.Combine(dir.FullName, "theme");
+        var store = new ProfileStore(Path.Combine(dir.FullName, "profile"));
+        var v = new MainWindow(store, _ => throw new Exception("Unexpected service"))
+        {
+            Width = 1040, Height = 720,
+            ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -21000, Top = -21000, Opacity = 0,
+            ThemePathOverride = themeFile,
+            LocalNetworks = () => []
+        };
+        try
+        {
+            var identity = v.QuickIdentity;
+            identity.Features.Save(new(true, true, null));
+            v.Show();
+            v.StartHome(null);
+            v.WelcomePage.Visibility = Visibility.Collapsed;
+            v.AddressPage.Visibility = Visibility.Collapsed;
+            v.DevicesPage.Visibility = Visibility.Visible;
+            v.PersonalPages.Visibility = Visibility.Visible;
+            v.Summary.Text = "3 台在線  /  共 4 台";
+            v.Status.Text = "即時同步";
+            v.Dot.Fill = System.Windows.Media.Brushes.SeaGreen;
+            v.Rows.ItemsSource = new MainWindow.DeviceCard[]
+            {
+                new(new Device(Guid.NewGuid(), "coollin-mini", "desktop", 50000, true, true, AssistId: "566310743", DesktopEnrolled: true), true, true, true, null, null),
+                new(new Device(Guid.NewGuid(), "coollin-7950", "desktop", 50000, true, false, AssistId: "376517972", DesktopEnrolled: true), false, true, true, null, null),
+                new(new Device(Guid.NewGuid(), "coollin-9950", "laptop", 50000, true, false, AssistId: "961904675", DesktopEnrolled: true), false, true, true, null, null),
+                new(new Device(Guid.NewGuid(), "coollin-evox2", "desktop", 0, false, false, AssistId: "978967948", DesktopEnrolled: true), false, true, true, null, null, hasSavedPassword: true),
+            };
+            void PrepSample()
+            {
+                v.AllCards.Content = "全部  4";
+                v.MyAssistId.Text = "566 310 743";
+                v.AssistState.Text = "●  ID 已連線";
+                v.AssistState.Foreground = (System.Windows.Media.Brush)v.Resources["SideOnline"];
+                v.AccessState.Text = "無人值守　已開啟";
+                v.DisableAccess.Visibility = Visibility.Visible;
+            }
+            PrepSample();
+            v.UpdateLayout();
+
+            void SaveShot(string fileName)
+            {
+                if (string.IsNullOrEmpty(previewDir)) return;
+                PrepSample();
+                Directory.CreateDirectory(previewDir);
+                v.Opacity = 1;
+                v.UpdateLayout();
+                var visual = (FrameworkElement)v.Content;
+                visual.Measure(new System.Windows.Size(1040, 720));
+                visual.Arrange(new System.Windows.Rect(0, 0, 1040, 720));
+                visual.UpdateLayout();
+                var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(1040, 720, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bmp.Render(visual);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using var fs = File.Create(Path.Combine(previewDir, fileName));
+                enc.Save(fs);
+                v.Opacity = 0;
+            }
+
+            Expect(v.CurrentTheme.Id == "navy", "Default theme should be navy");
+            SaveShot("real-wpf-theme-1-navy.png");
+
+            SafetyClick(v.FeatureButton);
+            v.UpdateLayout();
+            SaveShot("real-wpf-settings-theme-switcher.png");
+
+            SafetyClick(v.ThemeMistButton);
+            Expect(v.CurrentTheme.Id == "mist" && AppTheme.LoadSavedId(themeFile) == "mist", "Mist theme did not persist");
+            SafetyClick(v.CloseMenu);
+            SaveShot("real-wpf-theme-2-mist.png");
+
+            SafetyClick(v.FeatureButton);
+            SafetyClick(v.ThemeMidnightButton);
+            Expect(v.CurrentTheme.Id == "midnight" && AppTheme.LoadSavedId(themeFile) == "midnight", "Midnight theme did not persist");
+            SaveShot("real-wpf-settings-midnight.png");
+            SafetyClick(v.CloseMenu);
+            SaveShot("real-wpf-theme-3-midnight.png");
+
+            SafetyClick(v.FeatureButton);
+            SafetyClick(v.ThemeForestButton);
+            Expect(v.CurrentTheme.Id == "forest" && AppTheme.LoadSavedId(themeFile) == "forest", "Forest theme did not persist");
+            SafetyClick(v.CloseMenu);
+            SaveShot("real-wpf-theme-4-forest.png");
+
+            // Verify persistence reload in a fresh MainWindow instance
+            var reloaded = new MainWindow(store, _ => throw new Exception("Unexpected service"))
+            {
+                ThemePathOverride = themeFile,
+                LocalNetworks = () => []
+            };
+            try
+            {
+                reloaded.InitializeTheme();
+                Expect(reloaded.CurrentTheme.Id == "forest", "Reloaded window did not restore saved theme");
+            }
+            finally { reloaded.Close(); }
+            Console.WriteLine("PASS 4 switchable themes (navy, mist, midnight, forest) and local persistence");
+        }
+        finally
+        {
+            v.Close();
+            try { dir.Delete(true); } catch { }
+        }
+    }
 }

@@ -67,7 +67,7 @@ public partial class MainWindow
         System.Windows.Automation.AutomationProperties.SetName(AssistInput, DialLabel.Text);
         bool receiving = CanAssist && !QuickIdentity.Paused;
         AssistState.Text = !CanAssist ? "●  ID 連線中…" : !receiving ? "●  ID 已連線 · 暫停接收" : "●  ID 已連線";
-        AssistState.Foreground = (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(receiving ? "#34D399" : "#94A3B8")!;
+        AssistState.Foreground = (System.Windows.Media.Brush)Resources[receiving ? "SideOnline" : "SideMuted"];
         var address = AssistInput.Text.Trim();
         DialAssist.IsEnabled = free && (NumberInput(address) ? CanAssist :
             NumericAddress(address) ? ipEnabled : CanAssist || ipEnabled || DevicesPage.Visibility == Visibility.Visible);
