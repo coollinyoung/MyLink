@@ -133,7 +133,7 @@ internal static partial class Program
                 if (tray)
                 {
                     tip.IsOpen = false;
-                    view.WindowState = WindowState.Minimized;
+                    view.HideToTray();
                     await Until(() => view.InTray && !view.IsVisible, "Expected hidden receiver");
                 }
                 peer.RenameBox.Text = name;

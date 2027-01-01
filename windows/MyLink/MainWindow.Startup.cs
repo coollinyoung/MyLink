@@ -26,9 +26,8 @@ public partial class MainWindow
     {
         Loaded -= MinimizeOnLaunch;
         if (!launchToTray) return;
-        WindowState = WindowState.Minimized;
-        if (InTray) Hide();
-        else RestoreWindow();
+        HideToTray();
+        if (!InTray) RestoreWindow();
     }
 
     private void RestoreLaunchState()

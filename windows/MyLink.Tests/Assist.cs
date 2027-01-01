@@ -273,7 +273,7 @@ internal static partial class Program
             Console.WriteLine("PASS opt-in, rules, confirmation, restart and wrong password without any frames");
             await Task.Delay(3700);
             direct=true;
-            host.WindowState=WindowState.Minimized;
+            host.HideToTray();
             await Dial(password,true,true);
             await Until(()=>viewer.RemoteWindow?.Direct==true && viewer.RemoteWindow.ShortcutsReady,"Password LAN unavailable");
             await VerifyDefaultSound(viewer,host,hostSurface,mute:false);
@@ -287,7 +287,7 @@ internal static partial class Program
             await Until(()=>host.IsVisible && host.SharingLabel.Text.Contains("虛擬顯示器"),"Virtual display not active");
             var remote=viewer.RemoteWindow!;
             await ClickHostMinimize(host,remote,hostSurface,ambiguousRelease:true);
-            Expect(host.HostControlsAvailable && !host.IsVisible && hostSurface.VirtualDisplay, "Lost virtual host in tray");
+            Expect(host.HostControlsAvailable && host.WindowState == WindowState.Minimized && host.IsVisible && !host.InTray && hostSurface.VirtualDisplay, "Lost virtual host on taskbar minimize");
             Expect(remote.ScalePicker.SelectedIndex==(int)DesktopScale.Fit && remote.Listening, "Missing initial defaults");
             remote.ScalePicker.SelectedIndex=(int)DesktopScale.Native;
             await Click(viewer,remote.Speaker);
@@ -321,8 +321,8 @@ internal static partial class Program
             await Until(()=>remote.FramesPresented>frames+3 && hostSurface.Inputs.Count(i=>i.Action==DesktopAction.KeyDown)>keys,
                 "Minimize froze viewer or blocked input");
             await CheckAudioRoute(viewer,viewerSurface,hostSurface,true);
-            Expect(host.InTray && !host.IsVisible && host.HostControlsAvailable && host.TrayStopSound!.Available,
-                "Minimize did not preserve tray controls");
+            Expect(host.WindowState == WindowState.Minimized && host.IsVisible && !host.InTray && host.HostControlsAvailable && host.TrayStopSound!.Available,
+                "Minimize did not preserve taskbar and tray controls");
             await VerifyHostStop(viewer,host,viewerSurface,hostSurface);
             await Click(host,host.MinimizeSharing);
             await Until(()=>host.InTray && !host.IsVisible && host.HostControlsAvailable,"Tray shortcut failed");
@@ -391,7 +391,7 @@ internal static partial class Program
             await VerifyDefaultSound(viewer,host,hostSurface,mute:true);
             await VerifySound(viewer,host,viewerSurface,hostSurface);
             await ClickHostMinimize(host,viewer.RemoteWindow!,hostSurface);
-            Expect(host.HostControlsAvailable && host.InTray,"Relay minimize interrupted sharing");
+            Expect(host.HostControlsAvailable && host.WindowState == WindowState.Minimized && !host.InTray,"Relay minimize interrupted sharing");
             var count=hostSurface.Inputs.Count(i=>i.Action==DesktopAction.Wheel);
             Wheel(viewer);
             await Until(()=>hostSurface.Inputs.Count(i=>i.Action==DesktopAction.Wheel)>count,"No password relay input");

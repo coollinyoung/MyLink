@@ -1152,7 +1152,7 @@ internal static partial class Program
             await Until(() => !b.HostControlsAvailable && c.RemoteWindow == null, "Viewer stop did not end session");
             await SetIdle("", true, 0);
             right.MonitorEnabled = false;
-            b.WindowState = WindowState.Minimized;
+            b.HideToTray();
             await Until(() => b.InTray && !b.IsVisible, "Host did not minimize before request");
             await Connect(c, b, "測試電腦 B", right);
             Expect(b.InTray && !b.IsVisible && b.RemoteWindow == null, "Sharing opened a host window");

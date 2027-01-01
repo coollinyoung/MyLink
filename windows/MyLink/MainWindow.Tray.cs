@@ -10,7 +10,8 @@ public partial class MainWindow
     private Forms.NotifyIcon? tray;
     private Drawing.Icon? normalIcon, sharingIcon;
     private WindowState restoreState = WindowState.Normal;
-    internal bool InTray => tray?.Visible == true && WindowState == WindowState.Minimized;
+    private bool inTray;
+    internal bool InTray => inTray && tray?.Visible == true;
     internal Forms.ToolStripItem? TrayStopControl { get; private set; }
     internal Forms.ToolStripItem? TrayStopSound { get; private set; }
 
@@ -21,9 +22,19 @@ public partial class MainWindow
 
     private void StopControlClick(object sender, RoutedEventArgs e) => StopSharing();
     private void StopSoundClick(object sender, RoutedEventArgs e) => StopSharingSound();
+    private void TrayButtonClick(object sender, RoutedEventArgs e) => HideToTray();
     private void MinimizeSharingClick(object sender, RoutedEventArgs e)
     {
-        if (call is { Viewer: false } && HostControlsAvailable) WindowState = WindowState.Minimized;
+        if (call is { Viewer: false } && HostControlsAvailable) HideToTray();
+    }
+
+    internal void HideToTray()
+    {
+        inTray = true;
+        if (WindowState != WindowState.Minimized) restoreState = WindowState;
+        UpdateTray();
+        if (tray?.Visible == true) Hide();
+        else inTray = false;
     }
 
     private void StopSharing()
@@ -67,15 +78,18 @@ public partial class MainWindow
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
-        if (WindowState != WindowState.Minimized) restoreState = WindowState;
+        if (WindowState != WindowState.Minimized)
+        {
+            restoreState = WindowState;
+            inTray = false;
+        }
         UpdateTray();
-        if (WindowState == WindowState.Minimized) Hide();
     }
 
     private void UpdateTray()
     {
         bool sharing = SharingPanel.Visibility == Visibility.Visible;
-        bool visible = sharing || WindowState == WindowState.Minimized;
+        bool visible = sharing || inTray;
         if (tray == null)
         {
             if (!visible) return;
@@ -125,9 +139,11 @@ public partial class MainWindow
 
     internal void RestoreWindow()
     {
+        inTray = false;
         RestoreLaunchState();
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = restoreState;
+        UpdateTray();
         if (ShowActivated) Activate();
     }
 

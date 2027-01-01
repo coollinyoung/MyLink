@@ -38,6 +38,23 @@ internal static partial class Program
             var window = Launch();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Expect(window.IsVisible && !window.InTray, "Fresh window not visible");
+            // Top-right '-' minimizes to Windows taskbar (remains visible, not hidden to tray)
+            window.WindowState = WindowState.Minimized;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(window.WindowState == WindowState.Minimized && window.IsVisible && !window.InTray,
+                "Standard minimize should keep window on taskbar instead of hiding to tray");
+            window.RestoreWindow();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(window.WindowState == WindowState.Normal && window.IsVisible && !window.InTray,
+                "Restore from taskbar minimize failed");
+            // Dedicated top-right TrayButton hides cleanly to system tray
+            SafetyClick(window.TrayButton);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(window.InTray && !window.IsVisible, "TrayButton should hide window to system tray");
+            window.RestoreWindow();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(!window.InTray && window.IsVisible && window.WindowState == WindowState.Normal,
+                "Restore after TrayButton failed");
             SafetyClick(window.FeatureButton);
             SafetyClick(window.AutoStart);
             Expect(Reopen().Status() == StartupSettings.Registration.Enabled && !Reopen().Minimize,

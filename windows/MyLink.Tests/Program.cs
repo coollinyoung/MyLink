@@ -447,8 +447,8 @@ internal static partial class Program
             Expect(saved.Devices.Single(d => d.Id == saved.Current).Name == "家中桌機", "Rename not persisted");
             await Denied(() => service.Rename(paired with { Instance = Guid.NewGuid() }, "錯誤服務"), 0);
             await Rename(peer, owner, "書房電腦");
-            peer.WindowState = WindowState.Minimized;
-            await Until(() => peer.InTray && !peer.IsVisible, "Minimize should leave only the tray icon");
+            peer.HideToTray();
+            await Until(() => peer.InTray && !peer.IsVisible, "HideToTray should leave only the tray icon");
             await Task.Delay(2200);
             await Rename(owner, peer, "教室");
             Expect(peer.InTray && peer.Summary.Text.StartsWith("2 台"), "Tray did not stay connected");
@@ -456,8 +456,8 @@ internal static partial class Program
             await Until(() => peer.IsVisible && !peer.InTray && peer.WindowState == WindowState.Normal, "Restore from tray");
             await Rename(owner, peer, "辦公室");
             await Rename(peer, owner, "家中筆電");
-            peer.WindowState = WindowState.Minimized;
-            await Until(() => peer.InTray && !peer.IsVisible, "Second minimize to tray failed");
+            peer.HideToTray();
+            await Until(() => peer.InTray && !peer.IsVisible, "Second hide to tray failed");
         }
         finally { peer.Close(); store.Forget(); }
         Expect(!peer.InTray, "Stale tray icon");

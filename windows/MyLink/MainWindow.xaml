@@ -716,6 +716,13 @@
           <Button DockPanel.Dock="Right" x:Name="FeatureButton" ToolTip="功能表" AutomationProperties.Name="功能表"
                   Padding="10,8" Margin="8,0,0,0" Click="OpenFeatures" Style="{StaticResource HeaderAction}"
                   FontFamily="Segoe MDL2 Assets" Content="&#xE713;"/>
+          <Button DockPanel.Dock="Right" x:Name="TrayButton" ToolTip="縮小至通知區（常駐系統匣）" AutomationProperties.Name="縮小至通知區"
+                  Padding="10,8" Margin="8,0,0,0" Click="TrayButtonClick" Style="{StaticResource HeaderAction}">
+            <Canvas Width="14" Height="14" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Path Stroke="{DynamicResource Ink}" StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Data="M 7,1.5 L 7,9.2 M 4,6.4 L 7,9.5 L 10,6.4 M 1.5,9.5 L 1.5,11.5 A 1.2,1.2 0 0 0 2.7,12.7 L 11.3,12.7 A 1.2,1.2 0 0 0 12.5,11.5 L 12.5,9.5"/>
+            </Canvas>
+          </Button>
           <Button DockPanel.Dock="Right" x:Name="UpdateButton" Click="UpdateClick" Content="檢查更新" Style="{StaticResource HeaderAction}"/>
           <Button DockPanel.Dock="Right" x:Name="MinimizeSharing" Click="MinimizeSharingClick" Content="縮到通知區"
                   Visibility="{Binding Visibility, ElementName=SharingPanel}" ToolTip="最小化 MyLink 並保持連線，可從通知區開啟或停止分享"

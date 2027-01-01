@@ -95,7 +95,7 @@ internal static partial class Program
         {
             foreach (var routed in new[] { UIElement.MouseDownEvent, UIElement.MouseUpEvent })
                 image.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = routed });
-            try { await Until(() => host.InTray && !host.IsVisible, "Minimize command failed"); }
+            try { await Until(() => host.WindowState == WindowState.Minimized && host.IsVisible && !host.InTray, "Minimize command failed"); }
             catch (TimeoutException ex)
             {
                 throw new TimeoutException($"Minimize failed after {moves} moves, state {host.WindowState}, " +

@@ -180,7 +180,7 @@ internal static partial class Program
         var window = viewer.RemoteWindow!;
         if (window.Direct)
         {
-            host.WindowState = WindowState.Minimized;
+            host.HideToTray();
             await Until(() => host.InTray && !host.IsVisible, "Missing tray while sharing audio");
             Expect(host.HostControlsAvailable && host.TrayStopSound!.Available, "Tray missing audio control");
             host.TrayStopSound!.PerformClick();
