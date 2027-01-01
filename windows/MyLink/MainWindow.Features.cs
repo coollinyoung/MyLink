@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     private ConnectionFeatures Features => QuickIdentity.Features;
     private bool idEnabled = true, ipEnabled, savingIp, featuresReady;
-    private bool MenuOpen => SafetyOpen || FeatureMenu.Visibility == Visibility.Visible;
+    private bool MenuOpen => FeatureMenu.Visibility == Visibility.Visible;
     private bool ConnectionPage => DevicesPage.Visibility == Visibility.Visible ||
         WelcomePage.Visibility == Visibility.Visible || AddressPage.Visibility == Visibility.Visible;
     private bool preferIpDial;
@@ -99,12 +99,14 @@ public partial class MainWindow
     {
         if (busy || !featuresReady || invitation != null || EditingAccess || EditingDevice || ipDial != null ||
             (!StandaloneHome && !ConnectionPage)) { Notice("請先完成目前操作再開啟功能表。", true); return; }
+        MenuVersionBadge.Text = "v" + SoftwareUpdate.Current;
+        ChangelogRows.ItemsSource ??= ReleaseChangelog.Entries;
         LoadLaunchSettings();
-        OpenSafety.IsEnabled = call == null;
         FeatureStatus.Text = "";
         FeatureMenu.Visibility = Visibility.Visible;
         Dashboard.IsEnabled = false;
         RefreshListeners();
+        MenuTab(FeaturesTab, e);
         FeatureScroll.ScrollToTop();
         CloseMenu.Focus();
     }
@@ -113,16 +115,21 @@ public partial class MainWindow
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        CloseFeatures(sender, e);
+        if (pendingClear != null) MenuTab(HistoryPage.IsVisible ? HistoryTab : TrustTab, e);
+        else CloseFeatures(sender, e);
     }
 
     private void CloseFeatures(object sender, RoutedEventArgs e)
     {
-        if (savingIp) return;
+        if (savingIp || generatingCode) return;
         ResetIpEditor();
+        CodeText.Text = TrustId.Text = "";
+        pendingClear = null;
+        ConfirmSecurity.Visibility = Visibility.Collapsed;
         FeatureMenu.Visibility = Visibility.Collapsed;
         Dashboard.IsEnabled = true;
         FeatureButton.Focus();
+        RefreshAssist();
     }
 
     private void RefreshFeatures()
@@ -130,6 +137,7 @@ public partial class MainWindow
         if (!featuresReady) return;
         var r = Features.Value.Receiver;
         bool editing = IpSetup.Visibility == Visibility.Visible;
+        bool canEditSafety = !savingIp && !editing && !generatingCode && call == null;
         IdFeature.IsChecked = idEnabled;
         IpFeature.IsChecked = ipEnabled;
         ReceiveIp.IsChecked = r != null;
@@ -139,14 +147,19 @@ public partial class MainWindow
         IpOptions.Visibility = VisibleIf(ipEnabled);
         ReceiveIp.IsEnabled = !savingIp && !editing && (call == null || call is { Ip:not null, Viewer:false });
         EditIp.Visibility = VisibleIf(!editing && r != null);
-        OpenSafety.IsEnabled = !savingIp && !editing && call == null;
         if (FeatureMenu.Visibility == Visibility.Visible)
         {
-            StartInTray.IsEnabled = OpenSafety.IsEnabled;
-            AutoStart.IsEnabled = OpenSafety.IsEnabled && shortcutAvailable;
+            StartInTray.IsEnabled = canEditSafety;
+            AutoStart.IsEnabled = canEditSafety && shortcutAvailable;
+            PolicyCard.IsEnabled = canEditSafety;
+            FeaturesTab.IsEnabled = !savingIp && !editing && !generatingCode;
+            TrustTab.IsEnabled = canEditSafety;
+            HistoryTab.IsEnabled = !savingIp && !editing && !generatingCode;
+            ChangelogTab.IsEnabled = !savingIp && !editing && !generatingCode;
         }
         EditIp.IsEnabled = call == null;
-        CloseMenu.IsEnabled = IpSetup.IsEnabled = !savingIp;
+        CloseMenu.IsEnabled = !savingIp && !generatingCode;
+        IpSetup.IsEnabled = !savingIp;
         RefreshButtons();
     }
 

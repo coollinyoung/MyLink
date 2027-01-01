@@ -11,7 +11,8 @@ public partial class MainWindow
 {
     internal LocalSecurity Security => QuickIdentity.Security;
     private HostPolicy Policy => Security.Policy;
-    private bool SafetyOpen => SecurityPanel.Visibility == Visibility.Visible;
+    private bool SafetyOpen => MenuOpen &&
+        (SecurityTabPage.Visibility == Visibility.Visible || HistoryPage.Visibility == Visibility.Visible);
     private bool generatingCode;
     private Button? pendingClear;
     private AccessVerifier? oneTime;
@@ -21,34 +22,6 @@ public partial class MainWindow
     private bool CanGenerate => CanAssist && SupportsAssistAccess && !QuickIdentity.Paused &&
         !QuickIdentity.Locked && Policy.Screen && OnHome && (!Policy.TrustedOnly || Policy.Trusted.Length != 0);
 
-    private void OpenSecurity(object sender, RoutedEventArgs e)
-    {
-        if (call != null || invitation != null || ipDial != null || ipChecking || savingIp || busy ||
-            IpSetup.IsVisible || !MenuOpen) { FeatureStatus.Text = "請先完成目前的連線或設定。"; return; }
-        FeatureMenu.Visibility = Visibility.Collapsed;
-        SecurityPanel.Visibility = Visibility.Visible;
-        SecurityTab(PolicyTab, e);
-        ExitSecurity.Focus();
-    }
-
-    private void SecurityKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        if (pendingClear != null) SecurityTab(HistoryPage.IsVisible ? HistoryTab : TrustTab, e);
-        else CloseSecurity(sender, e);
-    }
-
-    private void CloseSecurity(object sender, RoutedEventArgs e)
-    {
-        if (generatingCode) return;
-        CodeText.Text = TrustId.Text = "";
-        SecurityPanel.Visibility = Visibility.Collapsed;
-        Dashboard.IsEnabled = true;
-        FeatureButton.Focus();
-        RefreshAssist();
-    }
-
     private void InfoSafety(string text, bool error = false)
     {
         pendingClear = null;
@@ -57,10 +30,12 @@ public partial class MainWindow
         SafetyStatus.Foreground = error ? Brushes.Firebrick : (Brush)Resources["Quiet"];
     }
 
-    private void SecurityTab(object sender, RoutedEventArgs e)
+    private void MenuTab(object sender, RoutedEventArgs e)
     {
+        if (savingIp || generatingCode || IpSetup.IsVisible) return;
+        if (sender == TrustTab && call != null) return;
         foreach (var (button, page) in new (Button, FrameworkElement)[] {
-            (PolicyTab, PolicyPage), (CodeTab, CodePage), (TrustTab, TrustPage), (HistoryTab, HistoryPage) })
+            (FeaturesTab, FeatureScroll), (TrustTab, SecurityTabPage), (HistoryTab, HistoryPage), (ChangelogTab, ChangelogPage) })
         {
             bool selected = sender == button;
             page.Visibility = VisibleIf(selected);
@@ -71,11 +46,31 @@ public partial class MainWindow
             }
             else { button.ClearValue(BackgroundProperty); button.ClearValue(ForegroundProperty); }
         }
-        InfoSafety("設定與歷程只保存在這台電腦的 Windows 帳戶。分享期間請用通知區停止控制。");
-        LoadPolicy();
-        if (sender == TrustTab) LoadSaved();
-        if (sender == CodeTab) RenderCode();
-        if (sender == HistoryTab) FilterLog(sender, e);
+        if (sender == FeaturesTab)
+        {
+            InfoSafety("功能與權限設定只保存在這台電腦的 Windows 帳戶。分享期間請用通知區停止控制。");
+            LoadLaunchSettings();
+            LoadPolicy();
+            RefreshFeatures();
+        }
+        else if (sender == TrustTab)
+        {
+            InfoSafety("安全設定只保存在這台電腦的 Windows 帳戶，變更會自動同步至系統服務。");
+            LoadPolicy();
+            RenderCode();
+            LoadSaved();
+            SecurityTabPage.ScrollToTop();
+        }
+        else if (sender == HistoryTab)
+        {
+            FilterLog(sender, e);
+        }
+        else if (sender == ChangelogTab)
+        {
+            ChangelogRows.ItemsSource ??= ReleaseChangelog.Entries;
+            InfoSafety($"目前版本：v{SoftwareUpdate.Current} · 可於主畫面按「檢查更新」取得最新正式版。");
+            ChangelogPage.ScrollToTop();
+        }
     }
 
     private void LoadPolicy()
@@ -99,7 +94,7 @@ public partial class MainWindow
 
     private void ApplyPolicy(HostPolicy next)
     {
-        if (!SafetyOpen || call != null || invitation != null || ipDial != null || generatingCode) { LoadPolicy(); return; }
+        if (!MenuOpen || call != null || invitation != null || ipDial != null || generatingCode) { LoadPolicy(); return; }
         try
         {
             Security.Save(next);
@@ -207,7 +202,7 @@ public partial class MainWindow
     {
         if (!SafetyOpen || !CanGenerate || generatingCode || CodeValid || QuickIdentity.Number is not { } n) return;
         generatingCode = true;
-        ExitSecurity.IsEnabled = false;
+        RefreshFeatures();
         RenderCode();
         try
         {
@@ -222,7 +217,7 @@ public partial class MainWindow
             codeClock.Start();
         }
         catch { InfoSafety("無法建立一次性密碼。", true); }
-        finally { generatingCode = false; ExitSecurity.IsEnabled = true; RenderCode(); }
+        finally { generatingCode = false; RefreshFeatures(); RenderCode(); }
     }
 
     private static unsafe bool IsCode(System.Security.SecureString input)
@@ -268,7 +263,7 @@ public partial class MainWindow
     {
         PolicyHint.Text = Security.PolicyError ? "安全設定讀取失敗，已停止接受所有連入。" :
             !Policy.Screen ? "已禁止本機畫面分享，所有連入已暫停。" :
-            CodeValid ? "一次性密碼生效中，原 ID 密碼暫停。可從齒輪的安全性設定作廢。" :
+            CodeValid ? "一次性密碼生效中，原 ID 密碼暫停。可從齒輪的安全設定作廢。" :
             Policy.TrustedOnly ? "僅接受已信任的 ID 連入。" : "";
         PolicyHint.Visibility = VisibleIf(PolicyHint.Text.Length > 0);
     }

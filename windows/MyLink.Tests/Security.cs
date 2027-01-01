@@ -41,7 +41,10 @@ internal static partial class Program
             v.Show();
             v.StartHome(null);
             SafetyClick(v.FeatureButton);
-            SafetyClick(v.OpenSafety);
+            Expect(v.FeaturesTab.Content?.ToString() == "功能開關" &&
+                v.TrustTab.Content?.ToString() == "安全設定" &&
+                v.HistoryTab.Content?.ToString() == "連線紀錄" &&
+                v.ChangelogTab.Content?.ToString() == "更新紀錄", "Missing 4 redesigned menu tabs");
             SafetyClick(v.ShareExport);
             SafetyClick(v.ShareAudio);
             Preview(v, "security-permissions");
@@ -50,6 +53,8 @@ internal static partial class Program
             Expect(!s.Policy.Screen && !v.ShareInput.IsEnabled, "Screen master switch");
             SafetyClick(v.ShareScreen);
             SafetyClick(v.TrustTab);
+            v.UpdateLayout();
+            Expect(v.CreateCode.IsVisible && v.TrustedOnly.IsVisible, "Security tab must contain both one-time code and trusted devices");
             SafetyClick(v.TrustedOnly);
             Expect(!s.Policy.AcceptId(id), "Empty allowlist");
             v.TrustId.Text = "123 456 789";
@@ -73,6 +78,11 @@ internal static partial class Program
             SafetyClick(v.EraseLog);
             SafetyClick(v.ConfirmSecurity);
             Expect(store.Companion.Security.History.Count == 0 && recents.Items.Count == 2, "Log erase affected cards");
+            SafetyClick(v.ChangelogTab);
+            v.UpdateLayout();
+            Expect(v.ChangelogPage.IsVisible && v.ChangelogRows.Items.Count >= 10 &&
+                ReleaseChangelog.Entries[0].Version == "v" + SoftwareUpdate.Current, "Changelog tab missing current version");
+            SafetyClick(v.CloseMenu);
             var file = Directory.GetFiles(dir.FullName, "*.security").Single();
             for (int i = 0; i < 301; i++)
                 s.Record(new(Guid.NewGuid(), day.AddMinutes(i), $"裝置 {i}", false, "管理模式", -1, "未正常結束"));
