@@ -106,6 +106,25 @@ internal static partial class Program
             Choose(v.CardMenu(First()), "移至分組", "六年級");
             Choose(v.CardMenu(First()), "移至分組", "未分組");
             Expect(First().GroupTitle == null, "Clear group failed");
+            string defaultTile = First().Tile;
+            var colorMenu = v.CardMenu(First()).Items.OfType<MenuItem>().Single(i => Equals(i.Header, "更換圖示顏色"));
+            var pink = colorMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, "櫻花粉"));
+            pink.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(First().Tile == "#EC4899" && First().Tag?.Color == "#EC4899", "Custom card color did not apply");
+            v.Close();
+            v = Open();
+            Expect(First().Tile == "#EC4899" && First().Tag?.Color == "#EC4899", "Custom card color did not persist across restart");
+            var resetMenu = v.CardMenu(First()).Items.OfType<MenuItem>().Single(i => Equals(i.Header, "更換圖示顏色"));
+            var autoOpt = resetMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "自動配色（預設）"));
+            autoOpt.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(First().Tag == null && First().Tile == defaultTile, "Resetting card color failed");
+            var customLocal = new MainWindow.DeviceCard(
+                new Device(Guid.NewGuid(), "local-pc", "desktop", 50000, true, true, AssistId: "566310743", DesktopEnrolled: true),
+                local: true, owner: true, synced: true, pending: null, nickname: null, tag: new CardTag(Color: "#10B981"));
+            var invalidColor = new MainWindow.DeviceCard(
+                new Device(Guid.NewGuid(), "bad-color", "desktop", 50000, true, true, AssistId: "566310743", DesktopEnrolled: true),
+                local: true, owner: true, synced: true, pending: null, nickname: null, tag: new CardTag(Color: "not-a-color"));
+            Expect(customLocal.Tile == "#10B981" && invalidColor.Tile == "#2563EB", "DeviceCard custom/fallback color check failed");
             v.Close();
             v = null;
             var companion = store.Companion;

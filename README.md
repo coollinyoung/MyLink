@@ -1,5 +1,7 @@
 # MyLink Personal ｜ ID 連線、IP 直連與管理模式
 
+**v0.2.56 裝置圖示卡片自訂顏色**　在「我的裝置」與「最近連線」每張卡片的「⋮」選單新增「更換圖示顏色」，提供 10 種精選鮮明配色與「自動配色（預設）」，點選即刻套用並自動記住每台裝置的專屬色彩。
+
 **v0.2.55 區分縮小至工具列與縮小至通知區（Tray）按鈕**　右上角視窗最小化（`—`）按鈕改為正常縮小至 Windows 工作列（工具列），並於右上角功能列新增專用「縮小至通知區（Tray）」圖示按鈕，需要常駐背景時一鍵收合至系統匣。
 
 **v0.2.54 四套佈景主題即時切換與可愛迷你裝置圖示**　新增「深海旗艦」、「極光霧藍」、「午夜暗影（全深色護眼）」與「森霧翡翠（溫潤護眼）」四套風格佈景主題，於齒輪「功能表」→「功能開關」頂部點選縮圖卡即可零重啟同步切換主畫面與四大分頁並自動記住偏好；同時將「我的裝置」卡片圖示升級為更小巧可愛的微笑迷你螢幕造型，並全面主題化下拉選單與按鈕。
@@ -102,9 +104,9 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 
 ## 已發佈的版本
 
-**[下載 Windows x64 安裝程式 v0.2.55](https://github.com/coollinyoung/MyLink/releases/download/v0.2.55/MyLink-Setup-0.2.55-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.55)
+**[下載 Windows x64 安裝程式 v0.2.56](https://github.com/coollinyoung/MyLink/releases/download/v0.2.56/MyLink-Setup-0.2.56-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.56)
 
-開啟 `MyLink-Setup-0.2.55-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），安裝完成後會直接開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
+開啟 `MyLink-Setup-0.2.56-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），安裝完成後會直接開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
 
 已安裝 v0.1.5 以上版本，可在每台電腦按「檢查更新」取得已發佈的版本。要使用閒置設定，部署者需先[更新原 Worker](docs/personal-setup.md#更新已啟用的舊版服務)至 v0.2.21，已更新的服務無須重複操作。已授權的電腦保留原登入，兩端都升級後可直接雙擊另一台的圖示。裝置加入時完成驗證，連線時不用再收信或輸入配對碼。
 

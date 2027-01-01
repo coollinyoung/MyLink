@@ -6,9 +6,10 @@ namespace MyLink;
 
 // A tag lives with its card. A group name is shared by this Windows user,
 // never used as an address or credential lookup key.
-internal sealed record CardTag(bool Favorite = false, Guid? Group = null)
+internal sealed record CardTag(bool Favorite = false, Guid? Group = null, string? Color = null)
 {
     public bool Saved => Favorite || Group != null;
+    public bool HasData => Favorite || Group != null || Color != null;
 }
 
 internal sealed class DeviceGroups(string path)

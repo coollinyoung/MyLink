@@ -158,7 +158,51 @@ public partial class MainWindow
         create.Click += (_, _) => BeginGroup(GroupAction.Create, item: item);
         parent.Items.Add(create);
         menu.Items.Add(parent);
+
+        string currentTile = item is DeviceCard dc ? dc.Tile : ((Recent)item).Tile;
+        string? customColor = ValidCardColor(tag.Color);
+        var colorMenu = new MenuItem
+        {
+            Header = "更換圖示顏色",
+            Icon = ColorSwatch(currentTile)
+        };
+        var autoColor = new MenuItem { Header = "自動配色（預設）", IsChecked = customColor == null };
+        autoColor.Click += (_, _) => Organize(item, setColor: true, color: null);
+        colorMenu.Items.Add(autoColor);
+        colorMenu.Items.Add(new Separator());
+        foreach (var choice in CardColorOptions)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(ColorSwatch(choice.Hex, rightMargin: 8));
+            panel.Children.Add(new TextBlock { Text = choice.Name, VerticalAlignment = VerticalAlignment.Center });
+            var option = new MenuItem
+            {
+                Header = panel,
+                Tag = choice.Name,
+                IsChecked = string.Equals(customColor, choice.Hex, StringComparison.OrdinalIgnoreCase)
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, choice.Name);
+            string hex = choice.Hex;
+            option.Click += (_, _) => Organize(item, setColor: true, color: hex);
+            colorMenu.Items.Add(option);
+        }
+        menu.Items.Add(colorMenu);
         menu.Items.Add(new Separator());
+    }
+
+    private static UIElement ColorSwatch(string hex, double rightMargin = 0)
+    {
+        var brush = (Brush)new BrushConverter().ConvertFromString(hex)!;
+        return new System.Windows.Shapes.Ellipse
+        {
+            Width = 12,
+            Height = 12,
+            Fill = brush,
+            Stroke = new SolidColorBrush(Color.FromArgb(48, 15, 23, 42)),
+            StrokeThickness = 1,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, rightMargin, 0)
+        };
     }
 
     private void StarClick(object sender, RoutedEventArgs e)
@@ -167,7 +211,7 @@ public partial class MainWindow
         Organize(((Button)sender).DataContext, toggle: true);
     }
 
-    private void Organize(object item, bool toggle = false, Guid? group = null)
+    private void Organize(object item, bool toggle = false, Guid? group = null, bool setColor = false, string? color = null)
     {
         try
         {
@@ -176,6 +220,7 @@ public partial class MainWindow
             {
                 var tag = old ?? new CardTag();
                 if (tag.Group != null && Groups.Name(tag.Group) == null && !Groups.Unavailable) tag = tag with { Group = null };
+                if (setColor) return tag with { Color = ValidCardColor(color) };
                 return toggle ? tag with { Favorite = !tag.Favorite } : tag with { Group = group };
             }
             if (item is DeviceCard card && !StandaloneHome && target != null && directory != null &&
@@ -184,7 +229,7 @@ public partial class MainWindow
                 var tags = new Dictionary<Guid, CardTag>(target.DeviceTags ?? []);
                 foreach (var id in tags.Keys.Where(id => directory.Devices.All(d => d.Id != id)).ToArray()) tags.Remove(id);
                 var tag = Change(tags.GetValueOrDefault(card.Device.Id));
-                if (tag.Saved) tags[card.Device.Id] = tag;
+                if (tag.HasData) tags[card.Device.Id] = tag;
                 else tags.Remove(card.Device.Id);
                 var profile = target with { DeviceTags = tags.Count > 0 ? tags : null };
                 store.Save(profile);

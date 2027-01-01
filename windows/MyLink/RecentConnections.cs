@@ -18,7 +18,7 @@ internal sealed class RecentConnections(string path)
         [JsonIgnore] public string? GroupTitle { get; internal set; }
         [JsonIgnore] public string Title => Nickname ?? Mode;
         [JsonIgnore] public string Subtitle => Nickname == null ? LastUsed : Mode;
-        [JsonIgnore] public string Tile => MainWindow.CardColor(Number);
+        [JsonIgnore] public string Tile => MainWindow.ValidCardColor(Tag?.Color) ?? MainWindow.CardColor(Number);
         [JsonIgnore] public string Color => "#8695AB";
         [JsonIgnore] public string Marker => "";
         [JsonIgnore] public string Detail => $"{Hint} · {Mode} · {LastUsed}";
@@ -98,7 +98,7 @@ internal sealed class RecentConnections(string path)
         var entry = Items.Single(i => i.Number == number);
         if (tag.Saved && !Saved(entry, groups) && Items.Count(i => Saved(i, groups)) >= SavedCapacity)
             throw new ClientError($"最多可保留 {SavedCapacity} 張收藏或已分組的連線卡片。");
-        Save(Items.Select(i => i.Number == number ? i with { Tag = tag.Saved ? tag : null } : i).ToArray());
+        Save(Items.Select(i => i.Number == number ? i with { Tag = tag.HasData ? tag : null } : i).ToArray());
     }
 
     internal void SetAlias(string number, string? nickname) =>
