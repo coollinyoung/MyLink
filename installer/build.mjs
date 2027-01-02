@@ -122,6 +122,7 @@ for (const file of [
   "setup/service.mjs",
   "setup/cloudflare.mjs",
   "setup/isolated.env",
+  "setup/readonly-work.marker",
   "public/mark.svg",
   "worker/index.ts",
   "worker/desktop.ts",

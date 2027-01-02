@@ -191,14 +191,14 @@ SectionEnd
 Section -Finish
   SetOutPath "$INSTDIR"
   ; Keep the wizard's removal manifest once it understands Program Files + service cleanup.
-  ; v0.2.61 is the first compatible uninstaller (61 << 16 = 3997696).
+  ; v0.2.62 is the first compatible uninstaller (62 << 16 = 4063232).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 3997696
+  ${OrIf} $1 < 4063232
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation
@@ -307,10 +307,11 @@ Function .onInit
   ${AndIf} ${FileExists} "$INSTDIR\Deploy\.wrangler\setup-ui\index.html"
   ${AndIf} ${FileExists} "$INSTDIR\Deploy\.wrangler\personal-app\index.html"
     ${If} ${FileExists} "$INSTDIR\Deploy\setup\authorization.mjs"
+    ${AndIf} ${FileExists} "$INSTDIR\Deploy\worker\relay.ts"
+    ${AndIf} ${FileExists} "$INSTDIR\Deploy\setup\readonly-work.marker"
       StrCpy $KeepWizard "1"
     ${Else}
-      ; Upgrade installed wizards that cannot cancel login. The client saves
-      ; the old runtime outside the install tree before swapping in this one.
+      ; Upgrade installed wizards to the APAC unified Worker and read-only Program Files support.
       StrCpy $PrepareWizard "1"
     ${EndIf}
   ${EndIf}

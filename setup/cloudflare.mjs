@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { access } from "node:fs/promises"
+import { access, cp, mkdir, rm } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { homedir } from "node:os"
@@ -36,19 +36,46 @@ async function cli(args, account, timeout = 90_000, signal) {
   // Never replace the user's normal CLI profile or inherit a different project's token.
   for (const key of Object.keys(env)) if (/^(CLOUDFLARE_|CF_|WRANGLER_AUTH_)/i.test(key)) delete env[key]
   const ownDir = join(process.env.LOCALAPPDATA || join(homedir(), ".config"), "MyLink", "Personal")
+  await mkdir(ownDir, { recursive: true })
   Object.assign(env, {
     HOME: ownDir,
     USERPROFILE: ownDir,
     XDG_CONFIG_HOME: ownDir,
+    WRANGLER_CACHE_DIR: join(ownDir, "cache"),
+    WRANGLER_LOG_PATH: join(ownDir, "logs"),
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
   })
   if (account) env.CLOUDFLARE_ACCOUNT_ID = account
+
+  // MyLink installs under C:\Program Files\MyLink (read-only for standard users),
+  // whereas Wrangler writes .wrangler/tmp relative to wrangler.jsonc's directory.
+  // Stage the tiny Worker sources & config into the user-writable workDir so
+  // deploy and dry-run never need write access to Program Files.
+  let cwd = ownDir
+  let finalArgs = args
+  if (args[0] === "deploy") {
+    const workDir = join(ownDir, "work")
+    await rm(workDir, { recursive: true, force: true })
+    await mkdir(workDir, { recursive: true })
+    await cp(join(root, "wrangler.jsonc"), join(workDir, "wrangler.jsonc"))
+    await cp(join(root, "worker"), join(workDir, "worker"), { recursive: true })
+    await cp(join(root, "shared"), join(workDir, "shared"), { recursive: true })
+    finalArgs = [...args]
+    const assetsIdx = finalArgs.indexOf("--assets")
+    if (assetsIdx !== -1 && assetsIdx + 1 < finalArgs.length) {
+      finalArgs[assetsIdx + 1] = join(root, finalArgs[assetsIdx + 1])
+    }
+    cwd = workDir
+  }
+
+  const wranglerCli = join(root, "node_modules", "wrangler", "wrangler-dist", "cli.js")
+  const envFile = join(root, "setup", "isolated.env")
   const { stdout } = await run(
     process.execPath,
     // The bin shim spawns a second Node process. Run the pinned CLI directly
     // so aborting login also stops the process listening for the OAuth callback.
-    ["--no-warnings", "node_modules/wrangler/wrangler-dist/cli.js", ...args, "--env-file", "setup/isolated.env"],
-    { cwd: root, env, windowsHide: true, timeout, signal, maxBuffer: 4_000_000 },
+    ["--no-warnings", wranglerCli, ...finalArgs, "--env-file", envFile],
+    { cwd, env, windowsHide: true, timeout, signal, maxBuffer: 4_000_000 },
   )
   return stdout
 }

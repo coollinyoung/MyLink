@@ -6,12 +6,17 @@ internal static class ReleaseChangelog
 {
     internal static readonly ReleaseEntry[] Entries =
     [
+        new("v0.2.62", "修正 Program Files 安裝目錄下部署精靈 Wrangler 本機演練權限錯誤",
+        [
+            "修正安裝於 C:\\Program Files\\MyLink（唯讀系統目錄）時，一般使用者執行「Cloudflare 部署精靈」點擊「確認部署」因 Wrangler 嘗試寫入 .wrangler/tmp 與快取而出現「Wrangler 無法完成本機演練」的問題；改為自動暫存於使用者可寫目錄（%LOCALAPPDATA%\\MyLink\\Personal\\work）。",
+            "修正從舊版升級時既有 Deploy 工具目錄未被覆寫的問題，更新至 v0.2.62 時將自動刷新部署精靈並套用新版亞太一體化 Cloudflare Worker。"
+        ], Current: true),
         new("v0.2.61", "一體化亞太專屬個人雲、獨立高速中繼與 900 KiB 單幀（方案 C-Full）",
         [
             "全面升級個人 Cloudflare Worker 為亞太區鎖定（locationHint: apac）一體化架構：管理名錄（Registry）、每場連線獨立高速影音中繼房（RelayRoom /api/relay）與內建亞太專屬 ID 中心（AssistHub /v1/live）全數整合於同一個免費版個人 Worker。",
             "中繼影音通道升級為獨立 WebSocket 與 900 KiB 單幀上限，並於 Worker 端實作記憶體零配置熱路徑轉發，大幅降低雲端往返延遲並消除 2K/4K 關鍵幀切分卡頓；同時維持 100% 向下相容舊版用戶端。",
             "Windows 用戶端與登入前系統服務（MyLinkService）連上新版個人雲後，自動無縫切換至專屬亞太 ID 中心（並可於功能開關自由切換），左側欄與遠端桌面工具列即時顯示 Cloudflare 邊緣節點（如 TPE、HKG、NRT）。"
-        ], Current: true),
+        ]),
         new("v0.2.60", "原生編解碼畫質大升級、全螢幕比例硬體編碼與虛擬私網自動直連（方案 A + B）",
         [
             "原生硬體編解碼引擎（VideoBridge）升級為 OPTIMAL_QUALITY 高品質縮放與 BT.709 Full Range（0–255）全色域、H.264 升 High Profile、GOP 放寬至 10 秒並設定峰值碼率上限，大幅減少每 2 秒關鍵幀抖動並顯著提升文字清晰度與色彩準確度。",

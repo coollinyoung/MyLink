@@ -1,5 +1,7 @@
 # MyLink Personal ｜ ID 連線、IP 直連與管理模式
 
+**v0.2.62 修正 Program Files 目錄下 Cloudflare 部署精靈 Wrangler 本機演練錯誤**　修正 MyLink 安裝於 `C:\Program Files\MyLink` 後，一般使用者執行「Cloudflare 部署精靈」因 Wrangler 寫入唯讀目錄 `.wrangler/tmp` 與快取失敗的問題（改於 `%LOCALAPPDATA%\MyLink\Personal\work` 執行）；並修正升級時既有 `Deploy/` 工具目錄未自動刷新至新版亞太一體化 Worker 的問題。
+
 **v0.2.61 一體化亞太專屬個人雲、獨立高速中繼與 900 KiB 單幀（方案 C-Full）**　升級個人 Cloudflare Worker 為亞太區鎖定（`locationHint: "apac"`）一體化架構，整合 `Registry`、獨立高速影音中繼房（`RelayRoom /api/relay`）與內建亞太專屬 ID 中心（`AssistHub /v1/live`），單幀上限提升至 `900 KiB` 並啟用記憶體零配置熱路徑轉發；Windows 用戶端與系統服務（`MyLinkService`）連上新版個人雲後自動切換至專屬亞太 ID 中心，並於介面與遠端工具列即時顯示邊緣節點（如 `TPE`、`HKG`、`NRT`）。
 
 **v0.2.60 原生編解碼畫質大升級、全螢幕比例硬體編碼與虛擬私網直連**　升級 `VideoBridge` 為 `OPTIMAL_QUALITY` 縮放＋BT.709 Full Range 全色域＋H.264 High Profile＋10 秒 GOP＋解碼零拷貝直繪；新增 `MLV2` 支援 16:10／3:2／21:9／4:3 全螢幕比例硬體 H.265/H.264 與 DXGI 硬體編碼、WPF `Fant` 高品質縮放、靜止銳利補幀與 12ms 雲端滑鼠回應；同步支援 Tailscale／WireGuard／ZeroTier 虛擬私網自動直連。
