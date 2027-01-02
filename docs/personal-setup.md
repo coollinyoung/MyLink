@@ -1,14 +1,16 @@
-# MyLink Personal 部署指南
+# MyLink Personal 亞太專屬個人雲部署指南
 
-若只要用九位數 ID 請同事幫忙，請直接開啟[ID 連線](windows-client.md#id-連線)。以下步驟供需要管理自己裝置的使用者建立個人服務。
+若只要用九位數 ID 請同事幫忙，請直接開啟[ID 連線](windows-client.md#id-連線)。以下步驟供需要管理自己裝置並啟用**一體化亞太專屬個人雲（含獨立高速中繼與專屬亞太 ID 中心）**的使用者部署個人服務。
 
 在一台自己管理的 Windows 電腦上完成設定後，其他電腦只需使用相同的服務網址。每位使用者只為自己部署一次。可選擇[Windows 版](windows-client.md)或網頁版來註冊、配對和查看上線狀態。
 
+> **v0.2.61+ 一體化亞太架構**：部署精靈會在你的 Cloudflare 免費版帳號建立單一 Worker，同時包含三個鎖定亞太區（`locationHint: "apac"`）的 SQLite Durable Objects：`Registry`（裝置名錄）、`RelayRoom`（獨立 `/api/relay` 900 KiB 影音中繼房）與 `AssistHub`（專屬 `/v1/live` 亞太 ID 中心）。
+
 ## 1. 啟動
 
-1. 在自己管理的電腦執行 `MyLink-Setup-0.2.47-win-x64.exe`，按「安裝」，完成後開啟 MyLink。
-2. 按「管理模式」，再按「尚未部署」。MyLink 會在本機解壓精靈並在預設瀏覽器開啟。日後可從個人網址頁的「開啟 Cloudflare 部署精靈」或裝置清單側欄的「Cloudflare 部署精靈」再次開啟。
-3. 保持 MyLink 開啟直到部署完成。精靈使用本機的臨時網址，請勿轉傳。安裝本身不會登入、部署或變更既有的 Cloudflare 專案。
+1. 在自己管理的電腦執行 `MyLink-Setup-0.2.63-win-x64.exe`（或從舊版按「檢查更新」升級至 `v0.2.62` 以上），安裝至 `C:\Program Files\MyLink`，完成後開啟 MyLink。
+2. 按「管理模式」，再按「尚未部署」。MyLink 會在本機解壓精靈並在預設瀏覽器開啟（頁尾會顯示 `亞太專屬個人雲部署精靈`）。日後可從個人網址頁的「開啟 Cloudflare 部署精靈」或裝置清單側欄的「Cloudflare 部署精靈」再次開啟。
+3. 保持 MyLink 開啟直到部署完成。精靈使用本機的臨時網址，請勿轉傳。精靈執行本機演練與上傳時會將暫存檔案寫入使用者目錄 `%LOCALAPPDATA%\MyLink\Personal\work`，無須系統管理員權限即可在 `C:\Program Files\MyLink` 下順暢運作。
 
 ![部署精靈首頁](personal-setup.png)
 
@@ -24,7 +26,12 @@
 
 5. 要使用 Email 登入，請在 Cloudflare 的「運算 → 電子郵件服務 → Email Routing → Destination Addresses」新增部署時登入的 Email，點信中連結完成驗證。已驗證者可略過。免費方案僅能寄給[已驗證的收件地址](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)，可從 [workers.dev 子網域寄送](https://developers.cloudflare.com/email-service/get-started/send-emails/)。
 
-## 更新已啟用的舊版服務
+## 從早期版本升級至亞太一體化架構
+
+- **若你原本是 `v0.2.60` 或更早版本的 Worker**：由於舊版 Durable Object 落點可能位於美西且未啟用 `RelayRoom`／`AssistHub`，建議直接於 [Cloudflare 控制台](https://dash.cloudflare.com/) 刪除舊 Worker（或改取新 Worker 名稱如 `mylink-apac`），再用 `v0.2.62+` 部署精靈全新部署一次，即可取得 100% 全新亞太落點與專屬 ID 中心。
+- **若你已是 `v0.2.61+` 的亞太一體化 Worker**：日後升級只需在精靈輸入原 Worker 名稱並選 **「檢查既有服務更新」**，即可沿用原資料庫與裝置無縫更新。
+
+## 更新已啟用的既有服務
 
 1. 從 Windows 版開啟「Cloudflare 部署精靈」，登入原 Cloudflare 帳號並讀取子網域。輸入原 Worker 名稱，選「檢查既有服務更新」。
 2. 對照原服務網址及部署者信箱。精靈會從帳號的 [Worker 設定](https://developers.cloudflare.com/api/workers/legacy/scripts/script-and-version-settings/methods/get/)核對變數、Registry 資料庫綁定及原網站回報。未啟用、缺少可核對的資料庫識別碼、有其他自訂綁定或識別碼不符時會停止。請勿為了解除錯誤刪除舊服務。

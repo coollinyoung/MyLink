@@ -1,4 +1,21 @@
-# MyLink Personal ｜ ID 連線、IP 直連與管理模式
+# MyLink Personal ｜ 亞太專屬個人雲、WebRTC 跨網 P2P 與登入前無人值守遠端桌面
+
+[![Latest Release](https://img.shields.io/github/v/release/coollinyoung/MyLink?label=Latest%20Release)](https://github.com/coollinyoung/MyLink/releases/latest)
+
+**MyLink Personal** 是一款為 Windows 打造的低延遲、高畫質、端對端加密遠端桌面與檔案傳輸工具，採用「**自架 Cloudflare 免費版亞太個人雲** ＋ **智慧三層直連／中繼路由** ＋ **Windows 登入前系統服務**」架構，無需公網 IP、無需付費中繼伺服器即可實現跨網高畫質遠端管理。
+
+## 核心特色總覽（v0.2.63）
+
+| 面向 | 實作能力 |
+|---|---|
+| **三層自動加速路由** | **① 區網 / Tailscale / WireGuard / ZeroTier 虛擬私網直連** → **② 跨網際網路 WebRTC P2P NAT 穿透直連**（ICE/STUN + DTLS + SCTP + 雙層 `DesktopCipher`）→ **③ 亞太專屬高速中繼**（`/api/relay` 獨立通道 + `900 KiB` 單幀 + 邊緣節點如 `TPE`） |
+| **原生硬體高畫質引擎** | C++ `VideoBridge` 升級 `OPTIMAL_QUALITY` 縮放、**BT.709 Full Range 全色域**、**H.265 / H.264 High Profile**、10 秒 GOP、`MLV2` 全螢幕比例支援（16:9 / 16:10 / 3:2 / 21:9 / 4:3 / 1366×768）、WGC 與 DXGI 硬體編碼、`D3DImage` 零拷貝與 `Fant` 銳利濾波 |
+| **一體化亞太個人雲** | 單一免費版 Cloudflare Worker 整合三個 `locationHint: "apac"` Durable Objects：`Registry`（名錄同步）、`RelayRoom`（獨立影音中繼房）與內建 `AssistHub`（專屬亞太 ID 中心），全熱路徑零配置記憶體轉發 |
+| **登入前無人值守服務** | 統一安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`；支援 Windows Server 2025 等系統重開機停在鎖定／登入畫面由已信任 ID 連入、送出 `Ctrl+Alt+Del`（SAS），解鎖後於同一視窗不斷線無縫銜接一般桌面 |
+| **現代化介面與個人化** | 內建 4 套即時切換佈景主題（深海旗艦 / 極光霧藍 / 午夜暗影 / 森霧翡翠）、裝置卡片 10 種自訂色彩、4 大分頁功能表（功能開關 / 安全設定 / 連線紀錄 / 更新紀錄）與獨立「縮小至工具列／縮小至通知區」按鈕 |
+| **雙向剪貼簿與傳檔中心** | 支援純文字與多批大檔／整個資料夾雙向複製貼上、拖曳排序、個別暫停重試、SHA-256 逐檔校驗與 24 小時斷線續傳 |
+
+## 版本更新歷程
 
 **v0.2.63 跨網際網路 WebRTC P2P NAT 穿透直連（方案 D-1）**　新增跨網際網路 WebRTC P2P 直連（ICE/STUN 打洞 + DTLS + SCTP DataChannel + `DesktopCipher` 雙層加密）：跨不同網路時雲端先秒開畫面，背景自動嘗試 NAT 穿透，成功後無縫切換「跨網 P2P 直連」並解鎖高碼率且不耗 Cloudflare 流量，失敗或中斷時自動秒回亞太專屬高速中繼；無需重部署 Cloudflare Worker。
 
@@ -32,7 +49,7 @@
 
 **v0.2.48 Windows 登入前無人值守服務與管理卡快捷連入**　安裝時自動部署 MyLink 系統服務（`MyLinkService`），重開機停在 Windows 鎖定／登入畫面即可由已信任 ID 搭配無人值守密碼連入，提供原生登入互動與「傳送 Ctrl+Alt+Del（SAS）」，驗證解鎖後於同一視窗無縫銜接一般桌面。於主控端記憶一次無人值守密碼後，即可在「我的裝置」管理介面直接雙擊離線卡片連入。
 
-**v0.2.47 Windows 啟動設定**　在右上角齒輪可獨立開關「登入 Windows 時自動啟動」與「啟動時縮小至通知區」。兩項預設關閉，只套用到目前帳戶。按通知區圖示或再開一次 MyLink 即可還原。[查看操作圖解](docs/windows-client.md#windows-啟動設定)
+**v0.2.47 Windows 啟動設定**　在右上角齒輪可獨立開關「登入 Windows 時自動啟動」與「開機啟動時縮小至通知區」。[查看操作指南](docs/windows-client.md#windows-啟動設定)
 
 **v0.2.46 安全性與使用紀錄**　在齒輪開啟「安全性與使用紀錄」，設定六項分享權限、產生一次性 ID 協助密碼、限制連入的 ID、管理記住的密碼和查看本機歷程。使用前請在被控端確認權限。[查看操作圖解](docs/windows-client.md#安全性與使用紀錄)
 
@@ -118,13 +135,13 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 
 ## 已發佈的版本
 
-**[下載 Windows x64 安裝程式 v0.2.60](https://github.com/coollinyoung/MyLink/releases/download/v0.2.60/MyLink-Setup-0.2.60-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.60)
+**[下載 Windows x64 安裝程式 v0.2.63](https://github.com/coollinyoung/MyLink/releases/download/v0.2.63/MyLink-Setup-0.2.63-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.63)
 
-開啟 `MyLink-Setup-0.2.60-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），安裝完成後會直接開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
+開啟 `MyLink-Setup-0.2.63-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService` 系統服務），安裝完成後會直接開啟 MyLink 主視窗。安裝檔已包含壓縮的 Cloudflare 亞太個人雲部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
 
-已安裝 v0.1.5 以上版本，可在每台電腦按「檢查更新」取得已發佈的版本。要使用閒置設定，部署者需先[更新原 Worker](docs/personal-setup.md#更新已啟用的舊版服務)至 v0.2.21，已更新的服務無須重複操作。已授權的電腦保留原登入，兩端都升級後可直接雙擊另一台的圖示。裝置加入時完成驗證，連線時不用再收信或輸入配對碼。
+已安裝舊版的使用者，可在每台電腦按右上角 **「檢查更新」** 直接自動升級至 **`v0.2.63`**（支援 8 分段並行下載與 SHA-256 校驗，升級至 `v0.2.62+` 時也會自動刷新既有 `Deploy/` 部署精靈）。
 
-安裝或升級後，桌面會出現 MyLink Personal 捷徑。最小化後仍會同步，按一下通知區圖示或雙擊桌面捷徑就能回到原視窗。按右上角 × 或在通知區按右鍵選「結束 MyLink」才會離線。
+安裝或升級後，桌面會出現 MyLink Personal 捷徑。雙擊桌面圖示永遠會顯示主視窗；按右上角 `—` 縮小至工作列，按通知區圖示按鈕可收合常駐至系統匣，按右上角 `×` 或通知區右鍵「結束 MyLink」才會關閉桌面介面（登入前系統服務仍於背景待命）。
 
 ## 在自己的第二台電腦登入
 
@@ -159,7 +176,7 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 | 從 GitHub 下載原始碼 | 依 [Windows 使用指南](docs/windows-client.md) 建置完整安裝檔或免安裝版 |
 | 已有 Windows x64 單檔版 | 複製 `MyLink.exe` 到另一台自己的電腦，使用 Email 登入，無須安裝開發工具 |
 
-Windows v0.2.47 和網頁版配合新版個人雲端，一台電腦改名時會同時通知其他在線裝置。即使漏收 WebSocket 廣播，也可從另一條 HTTPS 連線取得最新名稱。Windows 版與網頁版支援即時上線、重新命名、私人配對、移除裝置及斷線重連。關閉程式即停止回報。同一台電腦的 Windows 程式和瀏覽器各算一台裝置。Windows 版的雙向傳檔請參考[遠端剪貼簿](docs/windows-client.md#遠端剪貼簿)。
+Windows v0.2.63 和網頁版配合亞太一體化個人雲，一台電腦改名時會同時通知其他在線裝置。即使漏收 WebSocket 廣播，也可從另一條 HTTPS 連線取得最新名稱。Windows 版與網頁版支援即時上線、重新命名、私人配對、移除裝置及斷線重連。關閉程式即停止回報。同一台電腦的 Windows 程式和瀏覽器各算一台裝置。Windows 版的雙向傳檔請參考[遠端剪貼簿](docs/windows-client.md#遠端剪貼簿)。
 
 ## 第一次部署
 
@@ -209,11 +226,11 @@ npm run dev
 
 ## 技術與預算
 
-- `src/` 為 Vue 3、TypeScript 與 Vite 介面，`worker/index.ts` 為 Cloudflare Worker 及 SQLite 型 Durable Object，`shared/model.ts` 為共用型別。
-- 試點使用單一 Durable Object。每次更新只對同帳號廣播。裝置以 WebSocket 上線，Windows 用戶端約每 2 秒、瀏覽器約每 25 秒傳送心跳，由平台自動回應，不逐次寫入 SQLite。每分鐘檢查超過 100 秒未回應的連線。非正常斷線通常要約 100 至 160 秒才會清除，背景分頁可能受瀏覽器節流影響。
-- 兩台瀏覽器整天在線約有 6,912 則傳入心跳。按 20 比 1 折算，約 346 個 Durable Objects 請求單位，另有最多約 1,440 次例行檢查及實際的登入、註冊、重連等操作。這是估算，尚未進行全校壓力測試。免費額度按帳號合計，超限可能暫停服務。
-- [Workers 方案](https://developers.cloudflare.com/workers/platform/pricing/)及 [Durable Objects 方案](https://developers.cloudflare.com/durable-objects/platform/pricing/)各含每日 100,000 個請求的免費額度。另有 CPU、運行時間及儲存讀寫限制。管理模式使用個人 Worker，ID 連線使用獨立 Worker。同一帳號的服務共用額度，請留意流量和請求額度。未來 M2 可另評估 [Cloudflare Realtime 計價](https://developers.cloudflare.com/realtime/sfu/platform/pricing/)。
-- 此版沒有多因素驗證、機構單一登入、密鑰復原或完整稽核。僅有配對碼無法使用遠端桌面。在學校使用前請確認服務商的資料保存、位置和資安規範。
+- `src/` 為 Vue 3、TypeScript 與 Vite 網頁介面；`worker/index.ts`、`worker/desktop.ts`、`worker/relay.ts`、`worker/assist.ts` 為整合於同一個免費版 Cloudflare Worker 的三個亞太鎖定（`locationHint: "apac"`）SQLite Durable Objects（`Registry`、`RelayRoom`、`AssistHub`）；`windows/MyLink/` 為 .NET 10 WPF 原生用戶端、`MyLinkService` 系統服務與 C/C++ `VideoBridge`/`DisplayBridge` 編解碼引擎。
+- **零中繼成本優化**：同區網、Tailscale／WireGuard／ZeroTier 虛擬私網或跨網 WebRTC P2P 打洞直連成功時，畫面、聲音、鍵鼠與傳檔完全不經 Cloudflare 轉送；僅在對稱型 NAT 或嚴格防火牆環境才由亞太專屬 `RelayRoom`（`900 KiB` 單幀）中繼。
+- 裝置以 WebSocket 上線，Windows 用戶端約每 2 秒、瀏覽器約每 25 秒傳送心跳，由 Cloudflare 平台自動回應（`setWebSocketAutoResponse`），不喚醒計費亦不逐次寫入 SQLite。
+- [Workers 方案](https://developers.cloudflare.com/workers/platform/pricing/)及 [Durable Objects 方案](https://developers.cloudflare.com/durable-objects/platform/pricing/)免費版即支援本專案全部 SQLite Durable Objects（`Registry` + `RelayRoom` + `AssistHub`），各含每日 100,000 個請求免費額度。個人自用（數台電腦日常連線）在免費額度內即可順暢運作。
+- 此版沒有機構單一登入、密鑰復原或集中稽核。在公司或學校使用前請確認服務商的資料保存、位置和資安規範。
 
 ## 驗證
 

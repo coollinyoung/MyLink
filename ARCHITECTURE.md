@@ -1,4 +1,51 @@
-# MyLink Personal｜個人版架構 v0.7
+# MyLink Personal｜系統架構說明（v0.2.63）
+
+## 現行架構總覽（v0.2.48 – v0.2.63）
+
+MyLink Personal 由三個核心部分組成：**Windows 原生用戶端＋登入前系統服務**、**三層智慧傳輸管線（LAN/VPN → WebRTC P2P → 亞太專屬中繼）**，以及**單一 Cloudflare 免費版亞太一體化 Worker**。
+
+```mermaid
+flowchart LR
+    subgraph Viewer["主控端 Windows（WPF + VideoBridge + SIPSorcery）"]
+        VUI["MainWindow / DesktopWindow<br/>D3DImage 零拷貝 · Fant · BT.709"]
+    end
+    subgraph Host["被控端 Windows（C:\Program Files\MyLink）"]
+        SVC["MyLinkService (Session 0)<br/>登入前待命 · Ctrl+Alt+Del (SAS)"]
+        AGT["ConsoleAgent<br/>Winlogon 主控台擷取/輸入"]
+        HUI["MainWindow (User Session)<br/>WGC / DXGI 硬體 H.265/H.264 (MLV2)"]
+        SVC <-->|"Named Pipe"| AGT
+        SVC <-->|"Named Pipe 無縫移交"| HUI
+    end
+    subgraph CF["Cloudflare 免費版個人 Worker（locationHint: apac）"]
+        REG["Registry DO (personal-apac-v2)<br/>/api/live 名錄與信令"]
+        REL["RelayRoom DO (/api/relay)<br/>獨立 900 KiB 零配置熱路徑中繼"]
+        AST["AssistHub DO (/v1/live)<br/>專屬亞太 9 位數 ID 中心"]
+    end
+
+    VUI <-->|"① 區網 / Tailscale / WireGuard TCP 直連"| HUI
+    VUI <-->|"② 跨網 WebRTC P2P (ICE/DTLS/SCTP + DesktopCipher)"| HUI
+    VUI -.->|"信令 / 備援"| REG
+    HUI -.->|"信令 / 備援"| REG
+    VUI <-->|"③ 亞太專屬高速中繼"| REL
+    HUI <-->|"③ 亞太專屬高速中繼"| REL
+    VUI <-->|"ID 連線 / 登入前連入"| AST
+    SVC <-->|"登入前常駐待命"| AST
+```
+
+### 關鍵設計重點
+- **一體化亞太個人雲（v0.2.61）**：[worker/index.ts](worker/index.ts)、[worker/relay.ts](worker/relay.ts)、[worker/desktop.ts](worker/desktop.ts) 與 [worker/assist.ts](worker/assist.ts) 在單一 Worker 內整合三個 `locationHint: "apac"` 的 SQLite Durable Objects，熱路徑使用記憶體 `Map<WebSocket, FastPeer>` 直接轉發二進位影格，單幀上限提升至 `900 KiB`。
+- **三層自動路由與雙層加密（v0.2.60 – v0.2.63）**：
+  1. [DesktopLan.cs](windows/MyLink/DesktopLan.cs)：優先嘗試同子網、跨子網與 Tailscale（`100.64.0.0/10`）／WireGuard／ZeroTier TCP 加密直連。
+  2. [DesktopP2p.cs](windows/MyLink/DesktopP2p.cs)：跨網時背景透過 Cloudflare／Google STUN 進行 WebRTC ICE/DTLS/SCTP 打洞（在 DTLS 上再疊加呼叫綁定 `DesktopCipher` 與 `48 KiB` 分片背壓），穿透成功自動切換「跨網 P2P 直連」，失敗或中斷秒回亞太高速中繼。
+  3. [Presence.cs](windows/MyLink/Presence.cs) / [RelayVideo.cs](windows/MyLink/RelayVideo.cs)：獨立 `/api/relay` WebSocket 與 `896 KiB` 大塊切分，100% 向下相容舊版 `255 KiB` 用戶端。
+- **原生高畫質硬體編解碼（v0.2.60）**：[VideoBridge.cpp](windows/DisplayBridge/VideoBridge.cpp) 使用 `D3D11_VIDEO_USAGE_OPTIMAL_QUALITY`、BT.709 Full Range 全色域、H.265 / H.264 High Profile、10 秒 GOP 與 `MLV2` 任意解析度標頭，並直接 `Blt` 至 `D3DImage` 共享紋理。
+- **登入前無人值守與原子無縫移交（v0.2.48 – v0.2.50）**：[MyLinkHostService.cs](windows/MyLink/MyLinkHostService.cs) 於 Session 0 常駐，登入前啟動受限 `ConsoleAgent`（僅畫面＋鍵鼠＋SAS），待使用者桌面解鎖且 `MainWindow` 就緒後單次原子切換不斷線。
+
+---
+
+## 歷史演進紀錄（v0.7 早期設計基準）
+
+以下保留早期 M1～M1.3 規劃紀錄供歷史溯源。
 
 ## M1.3 交付範圍
 
