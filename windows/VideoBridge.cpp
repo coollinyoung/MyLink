@@ -28,13 +28,17 @@ static HRESULT mediaType(UINT W, UINT H, GUID format, UINT bitrate, IMFMediaType
     CHECK(MFSetAttributeRatio(t.Get(), MF_MT_FRAME_RATE, 60, 1));
     CHECK(MFSetAttributeRatio(t.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1));
     CHECK(t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
+    CHECK(t->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255));
+    CHECK(t->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709));
+    CHECK(t->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709));
+    CHECK(t->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709));
     if (bitrate) {
         CHECK(t->SetUINT32(MF_MT_AVG_BITRATE, bitrate));
     }
     if (format == MFVideoFormat_HEVC) {
         CHECK(t->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH265VProfile_Main_420_8));
     } else if (bitrate) {
-        CHECK(t->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main));
+        CHECK(t->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High));
     }
     *result = t.Detach();
     return S_OK;
@@ -90,6 +94,7 @@ struct Stream {
     ComPtr<ID3D11VideoProcessorEnumerator> formats;
     ComPtr<ID3D11VideoProcessor> processor;
     ComPtr<ID3D11Texture2D> rgb, readback, sharedImage;
+    ComPtr<ID3D11VideoProcessorOutputView> nv12OutView, rgbOutView, sharedOutView;
     ComPtr<IDirect3DSurface9> presenter;
     bool attempted = false;
     ComPtr<IMFDXGIDeviceManager> manager;
@@ -180,7 +185,7 @@ struct Stream {
         desc.InputFrameRate = desc.OutputFrameRate = {60, 1};
         desc.InputWidth = width; desc.InputHeight = height;
         desc.OutputWidth = W; desc.OutputHeight = H;
-        desc.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+        desc.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
         CHECK(video->CreateVideoProcessorEnumerator(&desc, &formats));
         CHECK(video->CreateVideoProcessor(formats.Get(), 0, &processor));
         vctx->VideoProcessorSetStreamAutoProcessingMode(processor.Get(), 0, FALSE);
@@ -189,8 +194,18 @@ struct Stream {
         vctx->VideoProcessorSetStreamSourceRect(processor.Get(), 0, TRUE, &crop);
         D3D11_VIDEO_PROCESSOR_COLOR_SPACE yuv = {};
         yuv.YCbCr_Matrix = 1; // BT.709
-        if (encoding) vctx->VideoProcessorSetOutputColorSpace(processor.Get(), &yuv);
-        else vctx->VideoProcessorSetStreamColorSpace(processor.Get(), 0, &yuv);
+        yuv.Nominal_Range = 2; // D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255 (Full Range)
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgbSpace = {};
+        rgbSpace.RGB_Range = 0; // Full 0-255
+        rgbSpace.Nominal_Range = 2;
+        if (encoding) {
+            vctx->VideoProcessorSetStreamColorSpace(processor.Get(), 0, &rgbSpace);
+            vctx->VideoProcessorSetOutputColorSpace(processor.Get(), &yuv);
+        } else {
+            vctx->VideoProcessorSetStreamColorSpace(processor.Get(), 0, &yuv);
+            vctx->VideoProcessorSetOutputColorSpace(processor.Get(), &rgbSpace);
+            vctx->VideoProcessorSetOutputAlphaFillMode(processor.Get(), D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE, 0);
+        }
         if (!shared) CHECK(texture(width, height, DXGI_FORMAT_B8G8R8A8_UNORM, &rgb));
         if (encode) {
             CHECK(findTransform(true, format));
@@ -219,7 +234,8 @@ struct Stream {
             option(CODECAPI_AVEncCommonQualityVsSpeed, quality);
             option(CODECAPI_AVEncCommonLowLatency, TRUE, true);
             option(CODECAPI_AVEncMPVDefaultBPictureCount, 0);
-            option(CODECAPI_AVEncMPVGOPSize, 120);
+            option(CODECAPI_AVEncMPVGOPSize, 600);
+            option(CODECAPI_AVEncCommonMaxBitRate, rate < 100000000 ? rate + rate / 2 : rate);
             option(CODECAPI_AVEncCommonRealTime, TRUE, true);
             CHECK(mediaType(W, H, MFVideoFormat_NV12, 0, &inputType));
             CHECK(mft->SetOutputType(0, compressed.Get(), 0));
@@ -258,6 +274,7 @@ struct Stream {
             return E_NOTIMPL;
         CHECK(target->GetSurfaceLevel(0, &presenter));
         sharedImage = shared;
+        sharedOutView.Reset();
         return S_OK;
     }
 
@@ -276,20 +293,22 @@ struct Stream {
         return MF_E_INVALIDMEDIATYPE;
     }
 
-    HRESULT convert(ID3D11Texture2D* from, UINT slice, ID3D11Texture2D* to) {
+    HRESULT convert(ID3D11Texture2D* from, UINT slice, ID3D11Texture2D* to,
+                    ComPtr<ID3D11VideoProcessorOutputView>& cachedOut) {
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC iv = {};
         iv.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
         iv.Texture2D.ArraySlice = slice;
         ComPtr<ID3D11VideoProcessorInputView> input;
         CHECK(video->CreateVideoProcessorInputView(from, formats.Get(), &iv, &input));
-        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ov = {};
-        ov.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-        ComPtr<ID3D11VideoProcessorOutputView> output;
-        CHECK(video->CreateVideoProcessorOutputView(to, formats.Get(), &ov, &output));
+        if (!cachedOut) {
+            D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ov = {};
+            ov.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+            CHECK(video->CreateVideoProcessorOutputView(to, formats.Get(), &ov, &cachedOut));
+        }
         D3D11_VIDEO_PROCESSOR_STREAM stream = {};
         stream.Enable = TRUE;
         stream.pInputSurface = input.Get();
-        return vctx->VideoProcessorBlt(processor.Get(), output.Get(), 0, 1, &stream);
+        return vctx->VideoProcessorBlt(processor.Get(), cachedOut.Get(), 0, 1, &stream);
     }
 
     HRESULT waitEvent(bool output) {
@@ -354,9 +373,10 @@ struct Stream {
 API int VideoBridgeVersion() { return 3; }
 API HRESULT VideoOpenSized(int encode, int hevc, UINT width, UINT height, UINT rate, ID3D11Device* device,
                            UINT w, UINT h, UINT quality, Stream** out) {
-    if (!out || width < w || width > 7680 || height * UINT64(16) != width * UINT64(9) ||
-        (!encode && (width != w || device)) || quality > 100 ||
-        (w != 1280 && w != 1920 && w != 2560 && w != 3840) || h != w * 9 / 16) return E_INVALIDARG;
+    if (!out || width < 640 || height < 480 || width > 7680 || height > 4320 ||
+        w < 640 || h < 480 || w > 3840 || h > 2400 || (w & 1) != 0 || (h & 1) != 0 ||
+        width < w || height < h ||
+        (!encode && (width != w || height != h || device)) || quality > 100) return E_INVALIDARG;
     auto state = std::unique_ptr<Stream>(new(std::nothrow) Stream());
     if (!state) return E_OUTOFMEMORY;
     state->W = w;
@@ -372,7 +392,10 @@ API void VideoClose(Stream* s) { delete s; }
 API HRESULT VideoEncode(Stream* s, ID3D11Texture2D* source, const BYTE* pixels, UINT pitch, UINT bps,
                         BYTE* dest, DWORD capacity, DWORD* length) {
     if (!s || !s->encode || !dest || !length) return E_INVALIDARG;
-    if (bps != s->rate && SUCCEEDED(s->option(CODECAPI_AVEncCommonMeanBitRate, bps))) s->rate = bps;
+    if (bps != s->rate && SUCCEEDED(s->option(CODECAPI_AVEncCommonMeanBitRate, bps))) {
+        s->rate = bps;
+        s->option(CODECAPI_AVEncCommonMaxBitRate, bps < 100000000 ? bps + bps / 2 : bps);
+    }
     if (source) {
         D3D11_TEXTURE2D_DESC desc;
         source->GetDesc(&desc);
@@ -382,7 +405,7 @@ API HRESULT VideoEncode(Stream* s, ID3D11Texture2D* source, const BYTE* pixels, 
         if (!s->rgb || !pixels || pitch < s->width * 4) return E_INVALIDARG;
         s->ctx->UpdateSubresource(s->rgb.Get(), 0, nullptr, pixels, pitch, 0);
     }
-    CHECK(s->convert(source ? source : s->rgb.Get(), 0, s->nv12.Get()));
+    CHECK(s->convert(source ? source : s->rgb.Get(), 0, s->nv12.Get(), s->nv12OutView));
     // Submit the video processor work before waiting on the asynchronous
     // encoder. There might not be another draw on this context for a while.
     s->ctx->Flush();
@@ -428,10 +451,11 @@ API HRESULT VideoDecode(Stream* s, const BYTE* src, DWORD size, int present) {
     CHECK(surface->GetResource(IID_PPV_ARGS(&texture)));
     UINT slice = 0;
     CHECK(surface->GetSubresourceIndex(&slice));
-    CHECK(s->convert(texture.Get(), slice, s->rgb.Get()));
     if (present) {
-        s->ctx->CopyResource(s->sharedImage.Get(), s->rgb.Get());
+        CHECK(s->convert(texture.Get(), slice, s->sharedImage.Get(), s->sharedOutView));
         s->ctx->Flush();
+    } else {
+        CHECK(s->convert(texture.Get(), slice, s->rgb.Get(), s->rgbOutView));
     }
     return S_OK;
 }

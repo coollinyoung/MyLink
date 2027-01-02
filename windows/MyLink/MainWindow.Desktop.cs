@@ -86,7 +86,7 @@ public partial class MainWindow
         public readonly Queue<byte[]> PendingRelay = new();
         public bool RelayOffered, RelayReady;
         public bool SettingsOffered, SettingsReady, SizeOffered, SizeReady, DisableHevc;
-        public bool FastOffered, FastReady;
+        public bool FastOffered, FastReady, ArbitrarySizeReady, NeedsSharpRefresh;
         public int DecodeLimit = 3840;
         public int DirectDepth => SizeReady ? 3 : 2;
         public VideoSettings? Settings;
@@ -607,7 +607,7 @@ public partial class MainWindow
                 current.RelayOffered = current.RelayReady = false;
                 current.SettingsOffered = current.SettingsReady = false;
                 current.SizeOffered = current.SizeReady = false;
-                current.FastOffered = current.FastReady = false;
+                current.FastOffered = current.FastReady = current.ArbitrarySizeReady = false;
                 current.LanAttempt = 0;
                 current.RetryAt = Environment.TickCount64 + 300;
                 RequestFrame(current);
@@ -659,6 +659,8 @@ public partial class MainWindow
                 current.SizeOffered = current.SizeReady = true;
                 current.Window.EnableResolution();
             }
+            if ((fastCaps & 16) != 0)
+                current.ArbitrarySizeReady = true;
             return;
         }
         if (current.Viewer && current.PolicyOffered && !current.PeerPolicy && data is [PolicyReply, var flags] && flags <= 31)
@@ -1215,12 +1217,15 @@ public partial class MainWindow
             if (hevc && !current.SettingsReady) throw new InvalidDataException();
             ImageSource? frame = null;
             int width = video ? DesktopVideo.FrameWidth(data) : 0;
+            int height = video ? DesktopVideo.FrameHeight(data) : 0;
             if (video)
             {
-                if (!current.DisableVideo && !(hevc && current.DisableHevc) && width > 0 &&
-                    width <= current.DecodeLimit && (width == 1920 || current.SizeReady))
+                bool extended = DesktopVideo.IsExtended(data);
+                if (!current.DisableVideo && !(hevc && current.DisableHevc) && width > 0 && height > 0 &&
+                    width <= current.DecodeLimit &&
+                    (extended ? current.ArbitrarySizeReady : (width == 1920 || current.SizeReady)))
                 {
-                    current.Decode = current.Window.DecodeVideo(current.Codec, data, width);
+                    current.Decode = current.Window.DecodeVideo(current.Codec, data, width, height);
                     frame = await current.Decode;
                     current.Decode = null;
                 }
@@ -1362,11 +1367,11 @@ public partial class MainWindow
         {
             current.FastReady = true;
             current.CaptureOptions = current.VideoOptions = current.Pipeline = current.Diagnostics = true;
-            current.SettingsReady = current.SizeReady = true;
+            current.SettingsReady = current.SizeReady = current.ArbitrarySizeReady = true;
             current.PeerPolicy = true;
             if (!current.ViewOnly) current.KeyboardOptions = true;
             if (!current.Direct) current.RelayReady = true;
-            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8);
+            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8 | 16);
             _ = SendPacket(current, [DesktopLan.FastReady, current.Permissions.Flags, capFlags]);
             if (!current.Direct && current.LastRoute is { } reason)
                 _ = SendPacket(current, [DesktopLan.RouteReport, (byte)reason]);
@@ -1584,7 +1589,14 @@ public partial class MainWindow
                 bool virtualDisplay = display != null;
                 bool highBandwidth = direct && current.Selected.Mbps >= 1000 &&
                     current.LastCapture >= current.CongestedUntil;
-                codec.Enabled = (direct || current.RelayReady) && current.VideoRequested && mode == CaptureMode.WGC;
+                codec.Enabled = (direct || current.RelayReady) && current.VideoRequested && mode is CaptureMode.WGC or CaptureMode.DXGI;
+                codec.AllowArbitrarySize = current.ArbitrarySizeReady;
+                if (current.Unchanged && current.Streaming && current.NeedsSharpRefresh &&
+                    current.LastCapture - current.LastChange >= 260)
+                {
+                    current.NeedsSharpRefresh = false;
+                    codec.BoostNext = true;
+                }
                 codec.WriteMs = current.WriteMs;
                 // An unchanged frame carries no fresh decode or send timing.
                 if (direct && current.Streaming && current.DecodeMs > 0)
@@ -1642,7 +1654,11 @@ public partial class MainWindow
                 if (image.Length != 0) current.Previous = current.Streaming ? null : image;
                 current.Presented = true;
                 current.Unchanged = unchanged;
-                if (!unchanged) current.LastChange = Environment.TickCount64;
+                if (!unchanged)
+                {
+                    current.LastChange = Environment.TickCount64;
+                    if (current.Streaming) current.NeedsSharpRefresh = true;
+                }
                 byte[] payload = unchanged ? [0] : image;
                 long arrived = current.Credits.Dequeue();
                 if (!direct && current.SettingsReady && current.Streaming && payload.Length >= DesktopVideo.Header)

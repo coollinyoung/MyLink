@@ -250,7 +250,7 @@ internal sealed class WindowsSurface : IDesktopSurface, IDisposable
             {
                 duplication ??= DesktopDuplication.Open(area, screen.Monitor);
                 ActiveMode = CaptureMode.DXGI;
-                return duplication.Read(area, direct, highBandwidth, video?.Rate.Settings?.Quality ?? VideoQuality.Auto, playback?.Motion);
+                return duplication.Read(area, direct, highBandwidth, video?.Rate.Settings?.Quality ?? VideoQuality.Auto, playback?.Motion, video);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {

@@ -48,23 +48,34 @@ internal sealed class DesktopDuplication : IDisposable
         throw new NotSupportedException();
     }
 
+    private bool hasFrame;
+
     public byte[] Read(Rectangle area, bool direct, bool highBandwidth = false,
-        VideoQuality preference = VideoQuality.Auto, VideoMotion? motion = null)
+        VideoQuality preference = VideoQuality.Auto, VideoMotion? motion = null, DesktopVideo? video = null)
     {
-        var result = source.AcquireNextFrame(readback.HasFrame ? 0u : 100u, out var info, out var resource);
-        if (result == Vortice.DXGI.ResultCode.WaitTimeout && readback.HasFrame) return [];
+        var result = source.AcquireNextFrame(hasFrame ? 0u : 100u, out var info, out var resource);
+        if (result == Vortice.DXGI.ResultCode.WaitTimeout && hasFrame) return [];
         result.CheckError();
+        byte[]? encoded = null;
         try
         {
             using (resource)
             using (var texture = resource.QueryInterface<ID3D11Texture2D>())
             {
-                readback.Copy(device, context, texture, area);
+                hasFrame = true;
                 ProtectedContent = info.ProtectedContentMaskedOut;
                 if (info.LastMouseUpdateTime != 0) cursor = info.PointerPosition.Visible;
+                if (!ProtectedContent && video?.CanEncodeSize(area.Width, area.Height) == true)
+                {
+                    encoded = video.Encode(area.Width, area.Height, device.NativePointer, texture.NativePointer);
+                    if (encoded != null) motion?.Observe(device, context, texture, Environment.TickCount64);
+                }
+                if (encoded == null)
+                    readback.Copy(device, context, texture, area);
             }
         }
         finally { source.ReleaseFrame(); }
+        if (encoded != null) return encoded;
         return readback.WithPixels(context, area, bitmap =>
         {
             if (!ProtectedContent) motion?.Observe(bitmap, Environment.TickCount64);

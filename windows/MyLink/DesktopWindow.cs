@@ -535,7 +535,7 @@ internal sealed partial class DesktopWindow : Window
         // Send the first movement immediately. Coalesce only subsequent mouse
         // samples in a burst, never button transitions, wheel events or keys.
         long now = Environment.TickCount64;
-        long remaining = (Direct ? 4 : 24) - (now - lastMove);
+        long remaining = (Direct ? 4 : 12) - (now - lastMove);
         if (action == DesktopAction.Move && remaining > 0)
         {
             move = input;
@@ -581,21 +581,21 @@ internal sealed partial class DesktopWindow : Window
     {
         if (Selection.Codec == VideoCodec.Jpeg) return "已選擇 JPEG 相容模式。";
         if (!Direct && !RelayVideoAvailable) return "雲端 H.264 需要兩端都更新至 v0.2.15 以上。";
-        if (ActiveMode != CaptureMode.WGC) return "硬體編碼需要 WGC 擷取。";
+        if (ActiveMode is not (CaptureMode.WGC or CaptureMode.DXGI)) return "硬體編碼需要 WGC 或 DXGI 擷取。";
         if (VideoDecodeFailed) return "本機 H.264 解碼未成功，本次連線使用 JPEG。";
         if (Video == VideoStatus.Restored) return "影片補圖期間使用 JPEG。";
-        return "硬體編碼需要雙方硬體支援，且被控端螢幕為 16:9、至少 1280 × 720。";
+        return "硬體編碼需要雙方硬體支援（新版支援 16:9、16:10、3:2、21:9、4:3 等常見解析度）。";
     }
     internal event Action<byte[], DesktopVideo, double, double>? VideoPresented;
     private double lastDecode, lastCopy;
 
     // D3DImage must stay locked from before the worker writes the shared
     // texture until the dirty rect is committed. No UI work runs on the worker.
-    internal async Task<ImageSource?> DecodeVideo(DesktopVideo codec, byte[] packet, int width)
+    internal async Task<ImageSource?> DecodeVideo(DesktopVideo codec, byte[] packet, int width, int height = 0)
     {
-        int height = width * 9 / 16;
-        var rect = new Int32Rect(0, 0, width, height);
-        if (width > 1920 && !useCpu && RenderCapability.Tier > 0)
+        int h = height > 0 ? height : width * 9 / 16;
+        var rect = new Int32Rect(0, 0, width, h);
+        if (width >= 1280 && !useCpu && RenderCapability.Tier > 0)
         {
             sharedImage ??= new D3DImage();
             if (sharedImage.IsFrontBufferAvailable)
@@ -620,13 +620,13 @@ internal sealed partial class DesktopWindow : Window
                 }
                 finally { sharedImage.Unlock(); }
                 // Reuse the decoded frame when the driver cannot share it.
-                var pixels = await Task.Run(() => codec.ReadRows(0, height));
-                var copy = VideoBuffer(width);
+                var pixels = await Task.Run(() => codec.ReadRows(0, h));
+                var copy = VideoBuffer(width, h);
                 copy.WritePixels(rect, pixels, width * 4, 0);
                 return copy;
             }
         }
-        var bitmap = VideoBuffer(width);
+        var bitmap = VideoBuffer(width, h);
         bitmap.Lock();
         try
         {
@@ -639,10 +639,10 @@ internal sealed partial class DesktopWindow : Window
         finally { bitmap.Unlock(); }
     }
 
-    private WriteableBitmap VideoBuffer(int width)
+    private WriteableBitmap VideoBuffer(int width, int height)
     {
-        if (videoBitmap?.PixelWidth != width)
-            videoBitmap = new WriteableBitmap(width, width * 9 / 16, 96, 96, PixelFormats.Bgr32, null);
+        if (videoBitmap?.PixelWidth != width || videoBitmap.PixelHeight != height)
+            videoBitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
         return videoBitmap;
     }
 

@@ -81,7 +81,7 @@ internal sealed class DesktopViewport : Canvas
         Screen.Height = rect.Height / dpi.DpiScaleY;
         bool integer = rect.Width % width == 0 && rect.Height % height == 0 &&
             rect.Width / width == rect.Height / height;
-        RenderOptions.SetBitmapScalingMode(Screen, integer ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.Linear);
+        RenderOptions.SetBitmapScalingMode(Screen, integer ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.Fant);
         var label = rect.Width == width && rect.Height == height ? "1:1" :
             integer ? $"{rect.Width / width} 倍整數放大" : $"{100.0 * rect.Width / width:0.#}%";
         ScaleChanged?.Invoke($"接收 {width} × {height}\n顯示 {rect.Width} × {rect.Height} · {label}");

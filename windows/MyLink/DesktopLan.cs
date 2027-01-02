@@ -18,8 +18,10 @@ internal enum InputStatus : byte { Ready, Mouse, Keyboard, Reset, Failed }
 // inside the authenticated, encrypted call. Bind to the selected interface.
 internal readonly record struct LanAddress(IPAddress Address, int Prefix, int Mbps = 0, int Interface = 0, bool Gateway = false)
 {
+    internal static bool Cgnat(IPAddress address) => address.GetAddressBytes() is [100, >= 64 and <= 127, _, _];
+
     internal static bool Private(IPAddress address) => address.GetAddressBytes() is
-        [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _];
+        [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _] or [100, >= 64 and <= 127, _, _];
 
     // GetBestInterface consults the Windows IPv4 route table without sending
     // any traffic. Never try an arbitrary interface or a public default route.
@@ -56,18 +58,41 @@ internal readonly record struct LanAddress(IPAddress Address, int Prefix, int Mb
         return Host && !Address.Equals(other) && OnLink(other) && new LanAddress(other, Prefix).Host;
     }
 
+    private static bool IsLocalOnlyVirtual(string name, string description)
+    {
+        static bool Has(string text, string token) => text.Contains(token, StringComparison.OrdinalIgnoreCase);
+        return Has(name, "vEthernet") || Has(description, "Hyper-V") || Has(name, "WSL") ||
+            Has(description, "VirtualBox Host-Only") || Has(description, "VMware Network Adapter");
+    }
+
     internal static LanAddress[] Local() => NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == OperationalStatus.Up &&
-            n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
-        .Select(n => (Properties: n.GetIPProperties(), n.Speed))
+            n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211
+                or NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp or NetworkInterfaceType.Unknown)
+        .Select(n => (
+            Physical: n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211,
+            LocalOnly: IsLocalOnlyVirtual(n.Name, n.Description),
+            Properties: n.GetIPProperties(),
+            n.Speed))
         .Where(n => n.Properties.UnicastAddresses.Any(ip => Private(ip.Address)))
         .SelectMany(n => n.Properties.UnicastAddresses.Where(ip => Private(ip.Address))
-            .Select(ip => new LanAddress(ip.Address, ip.PrefixLength,
-                (int)Math.Clamp(n.Speed / 1_000_000, 0, 1_000_000),
-                n.Properties.GetIPv4Properties().Index,
-                n.Properties.GatewayAddresses.Any(g => Private(g.Address)))))
-        .Where(a => a.Host)
-        .OrderByDescending(a => a.Gateway).ThenByDescending(a => a.Mbps)
+            .Where(ip => !n.LocalOnly || Cgnat(ip.Address))
+            .Select(ip =>
+            {
+                int prefix = ip.PrefixLength;
+                // Tailscale/Wintun exposes 100.64.0.0/10 mesh addresses with a /32 mask on Windows.
+                if (Cgnat(ip.Address) && prefix == 32) prefix = 10;
+                int speed = n.Speed > 0 ? (int)Math.Clamp(n.Speed / 1_000_000, 0, 1_000_000) : (n.Physical ? 0 : 100);
+                return (
+                    n.Physical,
+                    Address: new LanAddress(ip.Address, prefix, speed,
+                        n.Properties.GetIPv4Properties().Index,
+                        n.Properties.GatewayAddresses.Any(g => Private(g.Address)))
+                );
+            }))
+        .Where(a => a.Address.Host)
+        .OrderByDescending(a => a.Physical).ThenByDescending(a => a.Address.Gateway).ThenByDescending(a => a.Address.Mbps)
+        .Select(a => a.Address)
         .DistinctBy(a => a.Address).Take(6).ToArray();
 }
 

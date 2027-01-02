@@ -1,5 +1,7 @@
 # MyLink Personal ｜ ID 連線、IP 直連與管理模式
 
+**v0.2.60 原生編解碼畫質大升級、全螢幕比例硬體編碼與虛擬私網直連**　升級 `VideoBridge` 為 `OPTIMAL_QUALITY` 縮放＋BT.709 Full Range 全色域＋H.264 High Profile＋10 秒 GOP＋解碼零拷貝直繪；新增 `MLV2` 支援 16:10／3:2／21:9／4:3 全螢幕比例硬體 H.265/H.264 與 DXGI 硬體編碼、WPF `Fant` 高品質縮放、靜止銳利補幀與 12ms 雲端滑鼠回應；同步支援 Tailscale／WireGuard／ZeroTier 虛擬私網自動直連。
+
 **v0.2.59 雙擊桌面圖示啟動保持視窗顯示**　修正從桌面捷徑點兩下開啟 MyLink 時自動縮至系統匣（Tray）的問題；手動開啟一律保持於桌面顯示，由使用者自行決定是否收合至通知區，「開機啟動時縮小至通知區」僅套用於登入 Windows 自動啟動。
 
 **v0.2.58 雲端中繼連線全面加速優化**　新增 1-RTT 批次能力交握（大幅縮短雲端硬體 H.265/H.264 啟動時間且 100% 相容舊版與現有 Cloudflare 服務）；WebSocket 啟用 `TCP_NODELAY`、`256 KiB` 系統緩衝與 `64 KiB` 複用接收緩衝；並行釋放雲端首幀消除跨網假同網段卡頓，並加速雲端串流喚醒與擁塞恢復。
@@ -110,9 +112,9 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 
 ## 已發佈的版本
 
-**[下載 Windows x64 安裝程式 v0.2.59](https://github.com/coollinyoung/MyLink/releases/download/v0.2.59/MyLink-Setup-0.2.59-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.59)
+**[下載 Windows x64 安裝程式 v0.2.60](https://github.com/coollinyoung/MyLink/releases/download/v0.2.60/MyLink-Setup-0.2.60-win-x64.exe)** · [版本說明與 SHA-256 校驗值](https://github.com/coollinyoung/MyLink/releases/tag/v0.2.60)
 
-開啟 `MyLink-Setup-0.2.59-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），安裝完成後會直接開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
+開啟 `MyLink-Setup-0.2.60-win-x64.exe`，按「安裝」（將安裝至 `C:\Program Files\MyLink` 並自動註冊 `MyLinkService`），安裝完成後會直接開啟 MyLink。安裝檔已包含壓縮的 Cloudflare 部署精靈，第一次使用精靈時才會解壓，不必另外安裝 Node.js。管理模式與網頁版共用同一份裝置清單。
 
 已安裝 v0.1.5 以上版本，可在每台電腦按「檢查更新」取得已發佈的版本。要使用閒置設定，部署者需先[更新原 Worker](docs/personal-setup.md#更新已啟用的舊版服務)至 v0.2.21，已更新的服務無須重複操作。已授權的電腦保留原登入，兩端都升級後可直接雙擊另一台的圖示。裝置加入時完成驗證，連線時不用再收信或輸入配對碼。
 

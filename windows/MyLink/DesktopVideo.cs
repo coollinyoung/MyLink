@@ -33,10 +33,11 @@ internal sealed class VideoHandle : SafeHandleZeroOrMinusOneIsInvalid
     internal static extern unsafe int VideoRead(VideoHandle stream, byte* output, int stride, int y, int lines, int shared);
 
     internal static VideoHandle Open(bool encode, int w, int h, int rate = 0, nint device = 0, bool hevc = false,
-        int targetWidth = 1920, int quality = 50)
+        int targetWidth = 1920, int quality = 50, int targetHeight = 0)
     {
+        int th = targetHeight > 0 ? targetHeight : targetWidth * 9 / 16;
         Marshal.ThrowExceptionForHR(VideoOpenSized(encode ? 1 : 0, hevc ? 1 : 0, w, h, rate, device,
-            targetWidth, targetWidth * 9 / 16, quality, out var stream));
+            targetWidth, th, quality, out var stream));
         return stream;
     }
 }
@@ -119,14 +120,16 @@ internal sealed class VideoRate
 
 internal sealed class DesktopVideo : IDisposable
 {
-    internal const int Header = 16, Limit = 2 * 1024 * 1024;
+    internal const int Header = 16, ExtendedHeader = 20, Limit = 2 * 1024 * 1024;
     private VideoHandle? stream;
     private byte[]? storage;
     private bool failed, hevcFailed;
-    private int frames, width, sourceWidth, quality;
+    private int frames, width, height, sourceWidth, sourceHeight, quality;
     private nint sourceDevice;
     internal readonly VideoRate Rate = new();
     internal bool Enabled { get; set; }
+    internal bool AllowArbitrarySize { get; set; }
+    internal bool BoostNext { get; set; }
     internal bool Hevc { get => Rate.Hevc; private set => Rate.Hevc = value; }
     internal bool HevcFailed => hevcFailed;
 
@@ -141,16 +144,50 @@ internal sealed class DesktopVideo : IDisposable
     internal int? Failure { get; private set; }
     internal bool Running => stream != null;
     internal bool CanEncode => Enabled && (Hevc ? !hevcFailed : !failed);
+    internal bool CanEncodeSize(int w, int h) => CanEncode && (Supported(w, h) || (AllowArbitrarySize && SupportedAny(w, h)));
     internal long CaptureStart;
     internal int Superseded;
     internal double WriteMs;
-    internal static bool IsVideo(ReadOnlySpan<byte> data) => data.StartsWith("MLV1"u8);
+    internal static bool IsVideo(ReadOnlySpan<byte> data) => data.StartsWith("MLV1"u8) || data.StartsWith("MLV2"u8);
+    internal static bool IsExtended(ReadOnlySpan<byte> data) => data.Length >= ExtendedHeader && data.StartsWith("MLV2"u8);
     internal static bool IsHevc(ReadOnlySpan<byte> data) => data.Length >= Header && (data[7] & 1) != 0;
-    // IDs 0 and 1 are the original 1080p AVC/HEVC packets. Reject unknown
-    // dimensions before allocating or passing a target buffer to the decoder.
-    internal static int FrameWidth(ReadOnlySpan<byte> data) => data.Length < Header ? 0 :
-        (data[7] >> 1) switch { 0 => 1920, 1 => 1280, 2 => 2560, 3 => 3840, _ => 0 };
+    // IDs 0..3 in MLV1 are 16:9 AVC/HEVC packets. MLV2 carries explicit even width/height
+    // for arbitrary display aspect ratios (16:10, 3:2, 21:9, 4:3, 1366x768, etc.).
+    internal static int FrameWidth(ReadOnlySpan<byte> data)
+    {
+        if (IsExtended(data))
+        {
+            int w = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(16, 2));
+            return w is >= 640 and <= 3840 && (w & 1) == 0 ? w : 0;
+        }
+        return data.Length < Header ? 0 :
+            (data[7] >> 1) switch { 0 => 1920, 1 => 1280, 2 => 2560, 3 => 3840, _ => 0 };
+    }
+    internal static int FrameHeight(ReadOnlySpan<byte> data)
+    {
+        if (IsExtended(data))
+        {
+            int h = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(18, 2));
+            return h is >= 480 and <= 2400 && (h & 1) == 0 ? h : 0;
+        }
+        int w = FrameWidth(data);
+        return w > 0 ? w * 9 / 16 : 0;
+    }
     internal static bool Supported(int w, int h) => w >= 1280 && w <= 7680 && h * 16L == w * 9L;
+    internal static bool SupportedAny(int w, int h) => w >= 640 && h >= 480 && w <= 7680 && h <= 4320;
+
+    internal static (int Width, int Height, bool Extended) TargetSize(int sourceW, int sourceH, int capW, bool allowArbitrary)
+    {
+        if (Supported(sourceW, sourceH))
+            return (capW, capW * 9 / 16, false);
+        if (!allowArbitrary || !SupportedAny(sourceW, sourceH))
+            return (0, 0, false);
+        int maxW = Math.Clamp(Math.Min(sourceW, capW), 640, 3840);
+        double scale = Math.Min(1.0, Math.Min((double)maxW / sourceW, 2400.0 / sourceH));
+        int tw = Math.Clamp((int)(sourceW * scale) & ~1, 640, Math.Min(sourceW & ~1, 3840));
+        int th = Math.Clamp((int)(sourceH * scale) & ~1, 480, Math.Min(sourceH & ~1, 2400));
+        return (tw, th, true);
+    }
     internal static int ServiceTime(byte[] packet) => BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(14));
     internal static void SetServiceTime(byte[] packet, long ms) =>
         BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(14), (ushort)Math.Clamp(ms, 0, 65535));
@@ -170,38 +207,59 @@ internal sealed class DesktopVideo : IDisposable
 
     internal unsafe byte[]? Encode(int w, int h, nint device, nint texture, nint pixels = 0, int pitch = 0)
     {
-        if (!CanEncode || !Supported(w, h) || (texture == 0 && (pixels == 0 || pitch < w * 4))) return null;
-        if (w < 1920 && (Rate.Settings?.Resolution ?? VideoResolution.Legacy) == VideoResolution.Legacy)
+        if (!CanEncodeSize(w, h) || (texture == 0 && (pixels == 0 || pitch < w * 4))) return null;
+        bool isStandard = Supported(w, h);
+        if (isStandard && w < 1920 && (Rate.Settings?.Resolution ?? VideoResolution.Legacy) == VideoResolution.Legacy)
             return null;
         Rate.SourceWidth = w;
         var start = Stopwatch.GetTimestamp();
         try
         {
-            int target = Rate.Width;
+            var (targetW, targetH, extended) = TargetSize(w, h, Rate.Width, AllowArbitrarySize);
+            if (targetW == 0 || targetH == 0) return null;
             int speed = Rate.Settings?.EncoderQuality ?? 50;
-            if (stream != null && (width != target || quality != speed || sourceWidth != w || sourceDevice != device))
+            if (stream != null && (width != targetW || height != targetH || quality != speed ||
+                sourceWidth != w || sourceHeight != h || sourceDevice != device))
                 Dispose();
-            width = target;
+            width = targetW;
+            height = targetH;
             quality = speed;
             sourceWidth = w;
+            sourceHeight = h;
             sourceDevice = device;
             int bps = Rate.EncoderBps;
-            stream ??= VideoHandle.Open(true, w, h, bps, device, Hevc, width, quality);
+            if (BoostNext)
+            {
+                BoostNext = false;
+                bps = (int)Math.Min(120_000_000L, bps * 8L / 5L);
+            }
+            stream ??= VideoHandle.Open(true, w, h, bps, device, Hevc, width, quality, height);
             storage ??= new byte[Limit];
+            int hdr = extended ? ExtendedHeader : Header;
             int length;
             fixed (byte* dst = storage)
                 Marshal.ThrowExceptionForHR(VideoHandle.VideoEncode(stream, texture, pixels, pitch, bps,
-                    dst + Header, Limit - Header, out length));
-            if (length <= 4 || length > Limit - Header) throw new InvalidOperationException();
-            "MLV1"u8.CopyTo(storage);
+                    dst + hdr, Limit - hdr, out length));
+            if (length <= 4 || length > Limit - hdr) throw new InvalidOperationException();
+            if (extended)
+            {
+                "MLV2"u8.CopyTo(storage);
+                storage[7] = (byte)(Hevc ? 1 : 0);
+                BinaryPrimitives.WriteUInt16LittleEndian(storage.AsSpan(16, 2), (ushort)width);
+                BinaryPrimitives.WriteUInt16LittleEndian(storage.AsSpan(18, 2), (ushort)height);
+            }
+            else
+            {
+                "MLV1"u8.CopyTo(storage);
+                storage[7] = (byte)((Hevc ? 1 : 0) | (width switch { 1280 => 2, 2560 => 4, 3840 => 6, _ => 0 }));
+            }
             storage[4] = (byte)(frames++ == 0 ? 1 : 0);
             storage[5] = (byte)Rate.Fps;
             storage[6] = (byte)Rate.Mbps;
-            storage[7] = (byte)((Hevc ? 1 : 0) | (width switch { 1280 => 2, 2560 => 4, 3840 => 6, _ => 0 }));
             PutMs(storage, 8, Stopwatch.GetElapsedTime(CaptureStart, start).TotalMilliseconds);
             PutMs(storage, 10, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             PutMs(storage, 12, WriteMs);
-            return storage.AsSpan(0, Header + length).ToArray();
+            return storage.AsSpan(0, hdr + length).ToArray();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -228,7 +286,7 @@ internal sealed class DesktopVideo : IDisposable
 
     internal unsafe byte[] ReadRows(int row, int lines)
     {
-        if (stream == null || row < 0 || lines < 1 || lines > width * 9 / 16 - row)
+        if (stream == null || row < 0 || lines < 1 || lines > height - row)
             throw new ArgumentOutOfRangeException(nameof(row));
         int size = width * 4 * lines;
         if (storage?.Length != size) storage = new byte[size];
@@ -238,7 +296,7 @@ internal sealed class DesktopVideo : IDisposable
     }
 
     internal byte[]? Decode(byte[] packet) =>
-        DecodeFrame(packet, false) ? ReadRows(0, width * 9 / 16) : null;
+        DecodeFrame(packet, false) ? ReadRows(0, height) : null;
 
     internal unsafe bool DecodeFrame(byte[] packet, bool present, nint pixels = 0, int stride = 0)
     {
@@ -246,18 +304,20 @@ internal sealed class DesktopVideo : IDisposable
         if (hevc ? hevcFailed : failed) return false;
         try
         {
-            int w = FrameWidth(packet);
-            if (w == 0 || packet.Length is <= Header + 4 or > Limit || !IsVideo(packet) || packet[4] > 1)
+            int hdr = IsExtended(packet) ? ExtendedHeader : Header;
+            int w = FrameWidth(packet), h = FrameHeight(packet);
+            if (w == 0 || h == 0 || packet.Length is <= Header + 4 or > Limit || packet.Length <= hdr + 4 ||
+                !IsVideo(packet) || packet[4] > 1)
                 throw new InvalidOperationException();
-            if (packet[4] == 1) { Dispose(); Hevc = hevc; width = w; }
-            else if (stream == null || Hevc != hevc || width != w) throw new InvalidOperationException();
-            stream ??= VideoHandle.Open(false, w, w * 9 / 16, hevc: hevc, targetWidth: w);
+            if (packet[4] == 1) { Dispose(); Hevc = hevc; width = w; height = h; }
+            else if (stream == null || Hevc != hevc || width != w || height != h) throw new InvalidOperationException();
+            stream ??= VideoHandle.Open(false, w, h, hevc: hevc, targetWidth: w, targetHeight: h);
             Surface = present ? VideoHandle.VideoSurface(stream) : 0;
             fixed (byte* src = packet)
-                Marshal.ThrowExceptionForHR(VideoHandle.VideoDecode(stream, src + Header, packet.Length - Header, Surface != 0 ? 1 : 0));
+                Marshal.ThrowExceptionForHR(VideoHandle.VideoDecode(stream, src + hdr, packet.Length - hdr, Surface != 0 ? 1 : 0));
             DecodeCompleted = Stopwatch.GetTimestamp();
             if (Surface == 0 && pixels != 0)
-                Marshal.ThrowExceptionForHR(VideoHandle.VideoRead(stream, (byte*)pixels, stride, 0, w * 9 / 16, 0));
+                Marshal.ThrowExceptionForHR(VideoHandle.VideoRead(stream, (byte*)pixels, stride, 0, h, 0));
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

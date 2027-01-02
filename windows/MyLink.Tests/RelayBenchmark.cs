@@ -50,6 +50,28 @@ internal static partial class Program
         Expect(MainWindow.CaptureGap(false, false, 0) <= 25 && MainWindow.CaptureGap(false, true, 500) <= 65 &&
             MainWindow.CaptureGap(true, true, 50) <= 16 && MainWindow.CaptureGap(true, true, 500) >= 40,
             "Unexpected relay or direct capture gap");
+        // Plan A: arbitrary aspect ratios (16:10, 21:9, 4:3, 1366x768) produce even MLV2 dimensions
+        var (w1610, h1610, ext1610) = DesktopVideo.TargetSize(2560, 1600, 1920, allowArbitrary: true);
+        Expect(ext1610 && w1610 == 1920 && h1610 == 1200, $"Unexpected 16:10 target {w1610}x{h1610}");
+        var (w43, h43, ext43) = DesktopVideo.TargetSize(1280, 1024, 1920, allowArbitrary: true);
+        Expect(ext43 && w43 == 1280 && h43 == 1024, $"Unexpected 5:4 target {w43}x{h43}");
+        var (w1366, h1366, ext1366) = DesktopVideo.TargetSize(1366, 768, 1920, allowArbitrary: true);
+        Expect(ext1366 && w1366 == 1366 && h1366 == 768, $"Unexpected 1366x768 target {w1366}x{h1366}");
+        var (w169, h169, ext169) = DesktopVideo.TargetSize(1920, 1080, 1920, allowArbitrary: true);
+        Expect(!ext169 && w169 == 1920 && h169 == 1080, "16:9 should keep legacy MLV1 header");
+        var mlv2 = new byte[24];
+        "MLV2"u8.CopyTo(mlv2);
+        mlv2[7] = 1;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(mlv2.AsSpan(16, 2), 1920);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(mlv2.AsSpan(18, 2), 1200);
+        Expect(DesktopVideo.IsVideo(mlv2) && DesktopVideo.IsExtended(mlv2) && DesktopVideo.IsHevc(mlv2) &&
+            DesktopVideo.FrameWidth(mlv2) == 1920 && DesktopVideo.FrameHeight(mlv2) == 1200, "MLV2 header parse failed");
+        // Plan B: Tailscale / CGNAT 100.64.0.0/10 mesh direct routing
+        var tsA = new LanAddress(System.Net.IPAddress.Parse("100.80.1.5"), 10, 100, 9, false);
+        var tsRoutes = DesktopLan.Routes([tsA], ["100.112.42.9"], [10], [100], 0).ToArray();
+        Expect(tsRoutes.Length == 1 && !tsRoutes[0].Routed && tsRoutes[0].Peer.ToString() == "100.112.42.9",
+            "Tailscale 100.64.0.0/10 mesh route did not match");
+        Expect(IpTarget.TryParse("100.112.42.9", out _), "Tailscale IP direct target rejected");
         var relay = new RelayVideo();
         var large = new byte[DesktopVideo.Limit];
         "MLV1"u8.CopyTo(large);
