@@ -144,7 +144,74 @@ internal static partial class Program
             Expect(svcStore.Read()?.AssistCenter == privateCenter.AbsoluteUri, "ServiceConfig AssistCenter round-trip failed");
         }
         finally { try { tempDir.Delete(true); } catch { } }
-        Console.WriteLine("PASS bounded encrypted relay fragments, rate adaptation, APAC private center and recovery");
+        // Plan D-1 (v0.2.63): Real end-to-end WebRTC ICE + DTLS + SCTP DataChannel + DesktopCipher test
+        Task.Run(TestWebRtcP2p).GetAwaiter().GetResult();
+        Console.WriteLine("PASS bounded encrypted relay fragments, rate adaptation, APAC private center, WebRTC P2P and recovery");
+    }
+
+    private static async Task TestWebRtcP2p()
+    {
+        var instance = Guid.NewGuid();
+        var callId = Guid.NewGuid();
+        DesktopP2p? viewer = null;
+        DesktopP2p? host = null;
+        Task<bool>? hostTask = null;
+        var hostReady = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        viewer = new DesktopP2p(instance, callId, viewer: true, attempt: 1, sendSignal: packet =>
+        {
+            if (packet[0] == DesktopLan.P2pOffer)
+            {
+                Expect(DesktopP2p.PeekAttempt(packet) == 1, "P2P offer attempt mismatch");
+                host = new DesktopP2p(instance, callId, viewer: false, attempt: 1, sendSignal: reply =>
+                {
+                    if (reply[0] == DesktopLan.P2pAnswer) viewer!.ReceiveAnswer(reply);
+                    else if (reply[0] == DesktopLan.P2pIce) viewer!.ReceiveIce(reply);
+                    return Task.CompletedTask;
+                }, iceServers: []);
+                hostTask = host.ConnectAsHost(packet);
+                hostReady.TrySetResult(hostTask);
+            }
+            else if (packet[0] == DesktopLan.P2pIce)
+            {
+                host?.ReceiveIce(packet);
+            }
+            return Task.CompletedTask;
+        }, iceServers: []);
+
+        try
+        {
+            var viewerTask = viewer.ConnectAsViewer();
+            var hTask = await hostReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var results = await Task.WhenAll(viewerTask, hTask).WaitAsync(TimeSpan.FromSeconds(12));
+            Expect(results[0] && results[1], $"WebRTC P2P handshake failed (viewer={results[0]}, host={results[1]})");
+
+            // Test small control packet Viewer -> Host
+            var control = new DesktopInput(DesktopAction.Move, 1234, 5678, 0).Encode();
+            await viewer.Write(control);
+            var gotControl = await host!.Read(1024);
+            Expect(gotControl.SequenceEqual(control), "WebRTC P2P control packet mismatch");
+
+            // Test large 500 KiB multi-chunk frame Host -> Viewer (11 x 48 KiB SCTP chunks)
+            var bigFrame = new byte[500 * 1024];
+            System.Security.Cryptography.RandomNumberGenerator.Fill(bigFrame);
+            await host.Write(bigFrame);
+            var gotFrame = await viewer.Read(DesktopVideo.Limit);
+            Expect(gotFrame.SequenceEqual(bigFrame), "WebRTC P2P 500 KiB multi-chunk frame mismatch");
+
+            // Verify clean teardown triggers Read failure for instant fallback to relay
+            host.Dispose();
+            bool readFailed = false;
+            try { await viewer.Read(1024); }
+            catch (Exception) { readFailed = true; }
+            Expect(readFailed, "WebRTC P2P did not signal teardown on peer dispose");
+            Console.WriteLine("PASS WebRTC ICE/DTLS/SCTP P2P handshake, 500 KiB chunked frame, and clean teardown");
+        }
+        finally
+        {
+            viewer.Dispose();
+            host?.Dispose();
+        }
     }
 
     // Delay delivery at each end of the local Worker socket without sleeping

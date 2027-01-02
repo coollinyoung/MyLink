@@ -6,11 +6,17 @@ internal static class ReleaseChangelog
 {
     internal static readonly ReleaseEntry[] Entries =
     [
+        new("v0.2.63", "跨網際網路 WebRTC P2P NAT 穿透直連（方案 D-1）",
+        [
+            "新增跨網際網路 WebRTC P2P 直連通道（標準 ICE/STUN 打洞 + DTLS + SCTP DataChannel + MyLink 雙層端對端加密）：當兩台電腦位於不同網路且未安裝 Tailscale 時，雲端中繼先秒開畫面，背景同步自動嘗試 NAT 穿透直連。",
+            "穿透成功後無縫切換至「跨網 P2P 直連」，完全繞過雲端中繼、免耗 Worker 流量並自動解鎖高碼率（60 FPS）；若網路環境無法穿透或中途斷線，自動無縫退回亞太專屬高速中繼，不中斷遠端視窗。",
+            "無需重新部署 Cloudflare Worker，且完全相容既有區網直連、Tailscale 虛擬私網直連、登入前系統服務與舊版用戶端。"
+        ], Current: true),
         new("v0.2.62", "修正 Program Files 安裝目錄下部署精靈 Wrangler 本機演練權限錯誤",
         [
             "修正安裝於 C:\\Program Files\\MyLink（唯讀系統目錄）時，一般使用者執行「Cloudflare 部署精靈」點擊「確認部署」因 Wrangler 嘗試寫入 .wrangler/tmp 與快取而出現「Wrangler 無法完成本機演練」的問題；改為自動暫存於使用者可寫目錄（%LOCALAPPDATA%\\MyLink\\Personal\\work）。",
             "修正從舊版升級時既有 Deploy 工具目錄未被覆寫的問題，更新至 v0.2.62 時將自動刷新部署精靈並套用新版亞太一體化 Cloudflare Worker。"
-        ], Current: true),
+        ]),
         new("v0.2.61", "一體化亞太專屬個人雲、獨立高速中繼與 900 KiB 單幀（方案 C-Full）",
         [
             "全面升級個人 Cloudflare Worker 為亞太區鎖定（locationHint: apac）一體化架構：管理名錄（Registry）、每場連線獨立高速影音中繼房（RelayRoom /api/relay）與內建亞太專屬 ID 中心（AssistHub /v1/live）全數整合於同一個免費版個人 Worker。",

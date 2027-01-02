@@ -9,7 +9,17 @@ namespace MyLink;
 
 internal enum RouteStatus : byte
 {
-    Checking, NoLocal, NoRemote, DifferentNetwork, InvalidPort, TimedOut, Denied, Unreachable, Failed, Lost, Connected
+    Checking, NoLocal, NoRemote, DifferentNetwork, InvalidPort, TimedOut, Denied, Unreachable, Failed, Lost, Connected, P2pChecking
+}
+
+internal interface IDirectRoute : IDisposable
+{
+    DesktopLan.Route Selected { get; }
+    bool IsP2p { get; }
+    bool SupportsRetry { get; }
+    bool Extended { get; }
+    Task Write(byte[] payload, CancellationToken ct = default);
+    Task<byte[]> Read(int maximum, CancellationToken ct = default);
 }
 
 internal enum InputStatus : byte { Ready, Mouse, Keyboard, Reset, Failed }
@@ -96,21 +106,23 @@ internal readonly record struct LanAddress(IPAddress Address, int Prefix, int Mb
         .DistinctBy(a => a.Address).Take(6).ToArray();
 }
 
-internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress[] addresses, int attempt = 1) : IDisposable
+internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress[] addresses, int attempt = 1) : IDirectRoute
 {
     // All control messages including both ephemeral keys travel on the existing relay.
     internal const byte Hello = 0xE0, Invite = 0xE1, Offer = 0xE2, Switch = 0xE3, Back = 0xE4, Lease = 0xE5,
         Protection = 0xE6, CaptureChoice = 0xE7, CaptureStatus = 0xE8,
         VideoReport = 0xE9, ShowPlayer = 0xEA, ReversePort = 0xEB, Pipeline = 0xEC,
         RouteReport = 0xED, InputReport = 0xEE, DirectStart = 0xEF, KeyboardReady = 0xF0,
-        StageStatus = 0xF1, SendSas = 0xF2, SasResult = 0xF3, FastReady = 0xFA, LargeRelay = 0xFB;
+        StageStatus = 0xF1, SendSas = 0xF2, SasResult = 0xF3, FastReady = 0xFA, LargeRelay = 0xFB,
+        P2pOffer = 0xFC, P2pAnswer = 0xFD, P2pIce = 0xFE;
     internal RouteStatus Status { get; private set; } = RouteStatus.Failed;
     // The original fields stay compatible with v0.2.2–6. An old peer omits
     // Attempt and always dials from the viewer to the host.
     private sealed record Introduction(string[] Addresses, string Key, int Port, int Attempt = 0, string? Target = null,
         int[]? Prefixes = null, int[]? Speeds = null, int Gateways = 0);
     private readonly TaskCompletionSource<int> reverse = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal bool SupportsRetry { get; private set; }
+    public bool IsP2p => false;
+    public bool SupportsRetry { get; private set; }
     private int waitingForPort;
     private readonly DesktopCipher cipher = new(instance, id, viewer);
     private readonly SemaphoreSlim writing = new(1);
@@ -120,8 +132,8 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
     private bool disposed;
 
     internal readonly record struct Route(IPAddress Local, IPAddress Peer, bool Routed, int Mbps);
-    internal bool Extended { get; private set; }
-    internal Route Selected { get; private set; }
+    public bool Extended { get; private set; }
+    public Route Selected { get; private set; }
 
     // Null metadata denotes an older peer. Neither end enables routed
     // connections until both have supplied their own interface information.
@@ -279,7 +291,7 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
         return true;
     }
 
-    internal async Task Write(byte[] payload, CancellationToken ct = default)
+    public async Task Write(byte[] payload, CancellationToken ct = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token, ct);
         limit.CancelAfter(3000);
@@ -296,7 +308,7 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
         finally { writing.Release(); }
     }
 
-    internal async Task<byte[]> Read(int maximum, CancellationToken ct = default)
+    public async Task<byte[]> Read(int maximum, CancellationToken ct = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token, ct);
         limit.CancelAfter(4000);

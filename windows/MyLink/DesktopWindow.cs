@@ -61,6 +61,7 @@ internal sealed partial class DesktopWindow : Window
             RouteStatus.Lost => "直連中斷，已切回雲端",
             RouteStatus.Connected => "已建立加密直連",
             RouteStatus.Checking => "正在確認區網路徑",
+            RouteStatus.P2pChecking => "正在嘗試跨網 P2P 直連（雲端中繼串流中）",
             _ => "區網協商未完成"
         };
         routeState.ToolTip = routeState.Text;
@@ -677,7 +678,7 @@ internal sealed partial class DesktopWindow : Window
 
     private string path = "";
     internal void SetPath(bool direct, DesktopLan.Route route = default, bool checking = false, bool ip = false,
-        string? colo = null, bool dedicatedRelay = false)
+        string? colo = null, bool dedicatedRelay = false, bool p2p = false)
     {
         Direct = direct;
         ClearTimings();
@@ -686,14 +687,22 @@ internal sealed partial class DesktopWindow : Window
         string relayLabel = dedicatedRelay
             ? (string.IsNullOrWhiteSpace(colo) ? "專屬高速中繼" : $"專屬高速中繼（{colo}）")
             : (string.IsNullOrWhiteSpace(colo) ? "雲端中繼" : $"雲端中繼（{colo}）");
-        path = ip ? (route.Routed ? "跨子網 IP 直連" : "IP 直連") : !direct ? relayLabel : route.Routed ? "跨子網直連" : "區網直連";
+        path = ip ? (route.Routed ? "跨子網 IP 直連" : "IP 直連")
+            : !direct ? relayLabel
+            : p2p ? "跨網 P2P 直連"
+            : route.Routed ? "跨子網直連" : "區網直連";
         summary.Text = checking ? "連線中" : path;
         ReportRoute(direct ? RouteStatus.Connected : RouteStatus.Checking);
         receivedBytes = lastMove = 0;
         sampledAt = Environment.TickCount64;
         frames = response = 0;
         status.Text = peer + "    ·    " + (checking ? "正在嘗試直連" : path);
-        if (direct && route.Mbps > 0)
+        if (direct && p2p)
+        {
+            routeState.Text = "已建立 WebRTC 加密 P2P 直連（不經雲端中繼）";
+            routeState.ToolTip = "透過 ICE/DTLS 穿透 NAT 直接連線，不消耗 Cloudflare 中繼流量。";
+        }
+        else if (direct && route.Mbps > 0)
         {
             routeState.Text = $"已建立加密直連 · 網卡 {route.Mbps} Mbps";
             routeState.ToolTip = "兩端網卡較低的標稱速率，實際影像流量顯示在上方。";

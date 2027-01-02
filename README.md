@@ -1,5 +1,7 @@
 # MyLink Personal ｜ ID 連線、IP 直連與管理模式
 
+**v0.2.63 跨網際網路 WebRTC P2P NAT 穿透直連（方案 D-1）**　新增跨網際網路 WebRTC P2P 直連（ICE/STUN 打洞 + DTLS + SCTP DataChannel + `DesktopCipher` 雙層加密）：跨不同網路時雲端先秒開畫面，背景自動嘗試 NAT 穿透，成功後無縫切換「跨網 P2P 直連」並解鎖高碼率且不耗 Cloudflare 流量，失敗或中斷時自動秒回亞太專屬高速中繼；無需重部署 Cloudflare Worker。
+
 **v0.2.62 修正 Program Files 目錄下 Cloudflare 部署精靈 Wrangler 本機演練錯誤**　修正 MyLink 安裝於 `C:\Program Files\MyLink` 後，一般使用者執行「Cloudflare 部署精靈」因 Wrangler 寫入唯讀目錄 `.wrangler/tmp` 與快取失敗的問題（改於 `%LOCALAPPDATA%\MyLink\Personal\work` 執行）；並修正升級時既有 `Deploy/` 工具目錄未自動刷新至新版亞太一體化 Worker 的問題。
 
 **v0.2.61 一體化亞太專屬個人雲、獨立高速中繼與 900 KiB 單幀（方案 C-Full）**　升級個人 Cloudflare Worker 為亞太區鎖定（`locationHint: "apac"`）一體化架構，整合 `Registry`、獨立高速影音中繼房（`RelayRoom /api/relay`）與內建亞太專屬 ID 中心（`AssistHub /v1/live`），單幀上限提升至 `900 KiB` 並啟用記憶體零配置熱路徑轉發；Windows 用戶端與系統服務（`MyLinkService`）連上新版個人雲後自動切換至專屬亞太 ID 中心，並於介面與遠端工具列即時顯示邊緣節點（如 `TPE`、`HKG`、`NRT`）。

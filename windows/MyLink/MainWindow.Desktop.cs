@@ -39,7 +39,7 @@ public partial class MainWindow
         public bool AllowsSound => !ViewOnly && Permissions.Audio && (!Quick || PasswordAccess);
         public Guid Instance { get; } = instance;
         public IpChannel? Ip { get; init; }
-        public DesktopLan.Route Selected => Ip?.Selected ?? Lan!.Selected;
+        public DesktopLan.Route Selected => Ip?.Selected ?? Route!.Selected;
         public long LastUse = Environment.TickCount64;
         private DesktopCipher? cipher = assistCipher;
         public DesktopCipher Cipher => cipher ??= new(Instance, Id, Viewer);
@@ -86,7 +86,7 @@ public partial class MainWindow
         public readonly Queue<byte[]> PendingRelay = new();
         public bool RelayOffered, RelayReady;
         public bool SettingsOffered, SettingsReady, SizeOffered, SizeReady, DisableHevc;
-        public bool FastOffered, FastReady, ArbitrarySizeReady, NeedsSharpRefresh, LargeRelayReady;
+        public bool FastOffered, FastReady, ArbitrarySizeReady, NeedsSharpRefresh, LargeRelayReady, P2pReady, P2pNegotiating;
         public int RelayChunk => LargeRelayReady ? RelayVideo.LargeChunk : RelayVideo.Chunk;
         public PersonalService.DedicatedRelay? DedicatedRelay;
         public CancellationTokenSource? RelayConnectCts;
@@ -100,8 +100,10 @@ public partial class MainWindow
         public VideoStatus? ReportedVideo;
         public CaptureMode Mode;
         public CaptureMode? Reported;
+        public IDirectRoute? Route;
         public DesktopLan? Lan;
-        public int LanAttempt;
+        public DesktopP2p? P2p;
+        public int LanAttempt, P2pAttempt;
         public long CongestedUntil;
         public long RetryAt = long.MaxValue;
         public readonly Queue<long> Requested = new();
@@ -124,7 +126,8 @@ public partial class MainWindow
     internal int PendingFrames => call?.Requested.Count ?? 0;
     internal Func<IDesktopSurface> CreateSurface { get; init; } = () => new WindowsSurface();
     internal Func<LanAddress[]> LocalNetworks { get; init; } = LanAddress.Local;
-    internal void DropLocalRoute() { call?.Lan?.Dispose(); call?.Ip?.Dispose(); }
+    internal string[]? P2pIceServers { get; init; }
+    internal void DropLocalRoute() { call?.Route?.Dispose(); call?.Lan?.Dispose(); call?.P2p?.Dispose(); call?.Ip?.Dispose(); }
     internal event Action<DesktopWindow>? OpeningDesktop;
 
     private void ConfigureDesktop()
@@ -269,9 +272,14 @@ public partial class MainWindow
                 current.LastLease = now;
                 _ = SendPacket(current, [DesktopLan.Lease]);
             }
-            else if (viewer && !current.Direct && !current.Negotiating && !current.Connected &&
+            else if (viewer && !current.Direct && !current.Negotiating && !current.P2pNegotiating && !current.Connected &&
                 now >= current.RetryAt && CanUseDesktop)
-                BeginLan(current);
+            {
+                if (current.P2pReady && current.P2pAttempt < 2 &&
+                    current.LastRoute is RouteStatus.DifferentNetwork or RouteStatus.NoLocal or RouteStatus.NoRemote)
+                    _ = BeginP2p(current);
+                else BeginLan(current);
+            }
             if (call == current && !viewer && current.IdleMinutes > 0)
             {
                 if (current.Presented && !current.WaitingForDisplay &&
@@ -402,7 +410,12 @@ public partial class MainWindow
         current.Timer.Stop();
         SystemEvents.SessionSwitch -= DesktopSessionChanged;
         SystemEvents.PowerModeChanged -= DesktopPowerChanged;
+        current.Route?.Dispose();
+        current.Route = null;
         current.Lan?.Dispose();
+        current.Lan = null;
+        current.P2p?.Dispose();
+        current.P2p = null;
         current.RelayConnectCts?.Cancel();
         current.RelayConnectCts?.Dispose();
         current.RelayConnectCts = null;
@@ -751,6 +764,13 @@ public partial class MainWindow
                 current.LargeRelayReady = true;
                 _ = SendPacket(current, [DesktopLan.LargeRelay]);
             }
+            if ((fastCaps & 64) != 0 && current.Ip == null)
+            {
+                current.P2pReady = true;
+                if (!current.Direct && !current.Negotiating && !current.Connected && !current.P2pNegotiating &&
+                    current.LanAttempt > 0 && current.Lan == null && current.P2pAttempt == 0)
+                    _ = BeginP2p(current);
+            }
             return;
         }
         if (!current.Viewer && current.FastReady && !current.Direct && data is [DesktopLan.LargeRelay])
@@ -793,7 +813,7 @@ public partial class MainWindow
                 current.Window.ReportInput((InputStatus)result);
                 return;
             }
-            if (data is [DesktopLan.RouteReport, var reason] && reason <= (byte)RouteStatus.Lost)
+            if (data is [DesktopLan.RouteReport, var reason] && reason <= (byte)RouteStatus.P2pChecking)
             {
                 if (!current.Direct) current.Window.ReportRoute((RouteStatus)reason);
                 return;
@@ -869,6 +889,23 @@ public partial class MainWindow
                 _ = NegotiateLan(current, data);
             return;
         }
+        if (current.Modern && data[0] == DesktopLan.P2pOffer && !current.Viewer)
+        {
+            if (!current.Direct && !current.SwitchRequested && !current.Connected &&
+                !current.Negotiating && !current.P2pNegotiating && CanShare(current))
+                _ = AcceptP2p(current, data);
+            return;
+        }
+        if (current.Modern && data[0] == DesktopLan.P2pAnswer && current.Viewer)
+        {
+            current.P2p?.ReceiveAnswer(data);
+            return;
+        }
+        if (current.Modern && data[0] == DesktopLan.P2pIce)
+        {
+            current.P2p?.ReceiveIce(data);
+            return;
+        }
         if (data is [DesktopLan.Back] && current.Modern)
         {
             if (current.Direct || current.SwitchRequested) ReturnToRelay(current, !current.Viewer);
@@ -876,7 +913,7 @@ public partial class MainWindow
         }
         if (!current.Viewer && current.Modern && data is [DesktopLan.Switch])
         {
-            if (current.SwitchRequested || current.Lan == null) { _ = SendPacket(current, [DesktopLan.Back]); return; }
+            if (current.SwitchRequested || current.Route == null) { _ = SendPacket(current, [DesktopLan.Back]); return; }
             current.SwitchRequested = true;
             if (current.Connected) ActivateLan(current);
             return;
@@ -952,7 +989,7 @@ public partial class MainWindow
     {
         if (call != current || current.Viewer || !current.HoldingFirst) return;
         current.HoldingFirst = false;
-        if (current.Connected && current.Lan?.Extended == true)
+        if (current.Connected && current.Route?.Extended == true)
         {
             // Satisfy the initial request with a control byte, never a JPEG.
             _ = SendPacket(current, [DesktopLan.DirectStart]);
@@ -983,7 +1020,15 @@ public partial class MainWindow
         try
         {
             var addresses = LocalNetworks();
-            if (addresses.Length == 0) { current.Window.ReportRoute(RouteStatus.NoLocal); return; }
+            if (addresses.Length == 0)
+            {
+                current.LanAttempt++;
+                current.LastRoute = RouteStatus.NoLocal;
+                current.Window.ReportRoute(RouteStatus.NoLocal);
+                if (current.P2pReady && !current.P2pNegotiating && !current.Connected && current.P2pAttempt == 0)
+                    _ = BeginP2p(current);
+                return;
+            }
             current.Lan = new DesktopLan(current.Instance, current.Id, true, addresses, ++current.LanAttempt);
             if (current.LanAttempt <= 2) current.RetryAt = Environment.TickCount64 + 15000;
             _ = SendPacket(current, current.Lan.Invitation());
@@ -1007,6 +1052,12 @@ public partial class MainWindow
                 && call == current)
             {
                 current.Negotiating = false;
+                current.P2p?.Dispose();
+                current.P2p = null;
+                current.P2pNegotiating = false;
+                current.Route?.Dispose();
+                current.Route = current.Lan;
+                current.Lan = null;
                 current.Connected = true;
                 if (current.SwitchRequested) ActivateLan(current);
                 else if (!current.Viewer) ResumeFirstFrame(current);
@@ -1030,6 +1081,87 @@ public partial class MainWindow
         if (current.SwitchRequested) ReturnToRelay(current);
         else if (!current.Viewer) ResumeFirstFrame(current);
         else if (current.DirectStartPending) StartViewerFrames(current);
+        if (call == current && current.Viewer && current.P2pReady && !current.Direct && !current.Connected &&
+            !current.P2pNegotiating && current.P2pAttempt == 0)
+            _ = BeginP2p(current);
+    }
+
+    private async Task BeginP2p(Call current)
+    {
+        if (call != current || !current.Viewer || current.Direct || current.Connected ||
+            current.Negotiating || current.P2pNegotiating || current.Ip != null ||
+            current.Stage != ServiceStage.NormalDesktop || !current.P2pReady || !CanUseDesktop)
+            return;
+        current.P2p?.Dispose();
+        current.P2p = null;
+        current.P2pNegotiating = true;
+        int attempt = ++current.P2pAttempt;
+        current.Window.ReportRoute(RouteStatus.P2pChecking);
+        var p2p = new DesktopP2p(current.Instance, current.Id, true, attempt,
+            packet => Dispatcher.InvokeAsync(() => SendPacket(current, packet)).Task.Unwrap(), P2pIceServers);
+        current.P2p = p2p;
+        bool ok = false;
+        try { ok = await Task.Run(() => p2p.ConnectAsViewer()); }
+        catch { ok = false; }
+        if (call != current || !ReferenceEquals(current.P2p, p2p))
+        {
+            p2p.Dispose();
+            return;
+        }
+        current.P2pNegotiating = false;
+        if (ok && !current.Direct && !current.Connected && CanUseDesktop)
+        {
+            current.Route?.Dispose();
+            current.Route = p2p;
+            current.P2p = null;
+            current.Connected = true;
+            if (current.SwitchRequested) ActivateLan(current);
+            else if (current.DirectStartPending) StartViewerFrames(current);
+            return;
+        }
+        p2p.Dispose();
+        current.P2p = null;
+        if (call == current && !current.Direct && !current.Connected)
+        {
+            current.Window.ReportRoute(current.LastRoute ?? RouteStatus.DifferentNetwork);
+            current.RetryAt = Environment.TickCount64 + 45000;
+        }
+    }
+
+    private async Task AcceptP2p(Call current, byte[] offerPacket)
+    {
+        int attempt = DesktopP2p.PeekAttempt(offerPacket);
+        if (attempt <= 0 || call != current || current.Viewer || current.Direct || current.Connected ||
+            current.Negotiating || current.P2pNegotiating || current.Ip != null || !CanShare(current))
+            return;
+        current.P2p?.Dispose();
+        current.P2p = null;
+        current.P2pNegotiating = true;
+        var p2p = new DesktopP2p(current.Instance, current.Id, false, attempt,
+            packet => Dispatcher.InvokeAsync(() => SendPacket(current, packet)).Task.Unwrap(), P2pIceServers);
+        current.P2p = p2p;
+        bool ok = false;
+        try { ok = await Task.Run(() => p2p.ConnectAsHost(offerPacket)); }
+        catch { ok = false; }
+        if (call != current || !ReferenceEquals(current.P2p, p2p))
+        {
+            p2p.Dispose();
+            return;
+        }
+        current.P2pNegotiating = false;
+        if (ok && !current.Direct && !current.Connected && CanShare(current))
+        {
+            current.Route?.Dispose();
+            current.Route = p2p;
+            current.P2p = null;
+            current.Connected = true;
+            if (current.SwitchRequested) ActivateLan(current);
+            else ResumeFirstFrame(current);
+            return;
+        }
+        p2p.Dispose();
+        current.P2p = null;
+        if (call == current && current.SwitchRequested) ReturnToRelay(current);
     }
 
     private void ActivateLan(Call current)
@@ -1047,11 +1179,11 @@ public partial class MainWindow
         current.LastCapture = 0;
         current.LastChange = Environment.TickCount64;
         current.Previous = null;
-        if (current.Viewer) current.Window.SetPath(true, current.Selected, ip: current.Ip != null);
-        _ = ReadLocal(current, current.Lan);
+        if (current.Viewer) current.Window.SetPath(true, current.Selected, ip: current.Ip != null, p2p: current.Route?.IsP2p == true);
+        _ = ReadLocal(current, current.Route);
     }
 
-    private async Task ReadLocal(Call current, DesktopLan? route)
+    private async Task ReadLocal(Call current, IDirectRoute? route)
     {
         int clipboardPackets = 0;
         Task displayFrame = Task.CompletedTask;
@@ -1061,7 +1193,7 @@ public partial class MainWindow
             {
                 int limit = current.Viewer ? DesktopVideo.Limit : current.PasteReady ? PasteWire.Direct : 1025;
                 var (packet, control) = current.Ip is { } ip ? await ip.Read(limit) : (await route!.Read(limit), false);
-                if (call != current || route != current.Lan || !current.Direct) return;
+                if (call != current || route != current.Route || !current.Direct) return;
                 if (!CanUseDesktop) { EndDesktop(); return; }
                 if (control) { ReceiveRelay(current, packet); continue; }
                 if (ReceivePaste(current, packet, true))
@@ -1080,14 +1212,14 @@ public partial class MainWindow
                     // While copying from the host, consume file/audio packets
                     // during decoding. Only one decoder may run at a time.
                     await displayFrame;
-                    if (call != current || !current.Direct || route != current.Lan) return;
+                    if (call != current || !current.Direct || route != current.Route) return;
                     displayFrame = DisplayFrame(current, packet, true);
                     if (current.Receiving is not { Tree: true }) await displayFrame;
                 }
                 else ProcessControl(current, packet);
             }
         }
-        catch { if (route == current.Lan) ReturnToRelay(current); }
+        catch { if (route == current.Route) ReturnToRelay(current); }
     }
 
     private void ReturnToRelay(Call current, bool peerRequested = false)
@@ -1098,6 +1230,8 @@ public partial class MainWindow
             EndDesktop(message: "IP 直連已中斷。請確認對方仍在接收，並檢查網路後重新連線。", outcome: LostLink);
             return;
         }
+        bool wasP2p = current.Route?.IsP2p == true;
+        bool supportsRetry = current.Route?.SupportsRetry == true;
         AbortPaste(current, switching: true);
         current.Direct = current.SwitchRequested = current.Connected = false;
         current.RouteEpoch++;
@@ -1106,10 +1240,15 @@ public partial class MainWindow
         current.RelayProfile = RelayVideo.Initial;
         current.WriteMs = current.NextFrame = current.LastCapture = current.DecodeMs = 0;
         current.LastChange = Environment.TickCount64;
-        current.RetryAt = current.Lan?.SupportsRetry == true ?
-            Environment.TickCount64 + (current.LanAttempt < 4 ? 3000 : 30000) : long.MaxValue;
+        current.RetryAt = supportsRetry ?
+            Environment.TickCount64 + (wasP2p ? 15000 : current.LanAttempt < 4 ? 3000 : 30000) : long.MaxValue;
+        current.Route?.Dispose();
+        current.Route = null;
         current.Lan?.Dispose();
         current.Lan = null;
+        current.P2p?.Dispose();
+        current.P2p = null;
+        current.P2pNegotiating = false;
         current.Credits.Clear();
         current.Previous = null;
         current.Wake?.TrySetResult();
@@ -1127,7 +1266,7 @@ public partial class MainWindow
     private async Task SendLocal(Call current, byte[] payload, bool control = false)
     {
         if (++current.Writes > 32) { EndDesktop(message: "網路過慢，已停止遠端控制。"); return; }
-        var route = current.Lan;
+        var route = current.Route;
         try
         {
             long start = Stopwatch.GetTimestamp();
@@ -1135,14 +1274,14 @@ public partial class MainWindow
             else await route!.Write(payload);
             // Drop the extra JPEG quality if transmission stalls. Keep the
             // request window bounded to avoid queuing old pixels behind TCP.
-            if (!control && route == current.Lan && !current.Viewer && payload.Length > 1 &&
+            if (!control && route == current.Route && !current.Viewer && payload.Length > 1 &&
                 payload[0] is not (SoundData or PasteWire.Marker))
             {
                 current.WriteMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 if (current.WriteMs > 40) current.CongestedUntil = Environment.TickCount64 + 2000;
             }
         }
-        catch { if (route == current.Lan) ReturnToRelay(current); }
+        catch { if (route == current.Route) ReturnToRelay(current); }
         finally { current.Writes--; }
     }
 
@@ -1374,8 +1513,8 @@ public partial class MainWindow
                 current.Relay.Observe(elapsed, data.Length, video && !current.SettingsReady, current.DecodeMs) :
                 RelayDepth(current.Pipeline, elapsed, data.Length);
             int missing = depth - current.Requested.Count;
-            var route = current.Lan;
-            for (int i = 0; i < missing && call == current && route == current.Lan; ++i)
+            var route = current.Route;
+            for (int i = 0; i < missing && call == current && route == current.Route; ++i)
                 RequestFrame(current);
         }
         catch { if (call == current) EndDesktop(message: "無法顯示遠端畫面，已停止連線。"); }
@@ -1467,7 +1606,8 @@ public partial class MainWindow
             if (!current.ViewOnly) current.KeyboardOptions = true;
             if (!current.Direct) current.RelayReady = true;
             bool canLarge = !current.Direct && SupportsLargeRelay(current);
-            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8 | 16 | (canLarge ? 32 : 0));
+            bool canP2p = !current.Direct && current.Ip == null;
+            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8 | 16 | (canLarge ? 32 : 0) | (canP2p ? 64 : 0));
             _ = SendPacket(current, [DesktopLan.FastReady, current.Permissions.Flags, capFlags]);
             if (!current.Direct && current.LastRoute is { } reason)
                 _ = SendPacket(current, [DesktopLan.RouteReport, (byte)reason]);

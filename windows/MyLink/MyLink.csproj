@@ -7,7 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.2.62</Version>
+    <Version>0.2.63</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>MyLink Personal</Product>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -26,6 +26,7 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="NAudio.Wasapi" Version="2.4.0" />
     <PackageReference Include="Concentus" Version="2.2.3" />
+    <PackageReference Include="SIPSorcery" Version="11.0.1" />
     <Content Condition="'$(IncludeDisplay)' == 'true'" Include="../../artifacts/display-native/MyLinkDisplay.dll"
              Link="MyLinkDisplay.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Condition="'$(IncludeDisplay)' == 'true' Or Exists('../../artifacts/display-native/MyLinkVideo.dll')"
