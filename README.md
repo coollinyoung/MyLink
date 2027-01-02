@@ -180,7 +180,7 @@ ID 連線使用獨立的 Cloudflare ID 中心，優先區網直連，不通時�
 | 從 GitHub 下載原始碼 | 依 [Windows 使用指南](docs/windows-client.md) 建置完整安裝檔或免安裝版 |
 | 已有 Windows x64 單檔版 | 複製 `MyLink.exe` 到另一台自己的電腦，使用 Email 登入，無須安裝開發工具 |
 
-Windows v0.2.63 和網頁版配合亞太一體化個人雲，一台電腦改名時會同時通知其他在線裝置。即使漏收 WebSocket 廣播，也可從另一條 HTTPS 連線取得最新名稱。Windows 版與網頁版支援即時上線、重新命名、私人配對、移除裝置及斷線重連。關閉程式即停止回報。同一台電腦的 Windows 程式和瀏覽器各算一台裝置。Windows 版的雙向傳檔請參考[遠端剪貼簿](docs/windows-client.md#遠端剪貼簿)。
+Windows v0.2.64 和網頁版配合亞太一體化個人雲，一台電腦改名時會同時通知其他在線裝置。即使漏收 WebSocket 廣播，也可從另一條 HTTPS 連線取得最新名稱。Windows 版與網頁版支援即時上線、重新命名、私人配對、移除裝置及斷線重連。關閉程式即停止回報。同一台電腦的 Windows 程式和瀏覽器各算一台裝置。Windows 版的雙向傳檔請參考[遠端剪貼簿](docs/windows-client.md#遠端剪貼簿)。
 
 ## 第一次部署
 

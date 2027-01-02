@@ -1,13 +1,13 @@
-# MyLink Personal｜系統架構說明（v0.2.63）
+# MyLink Personal｜系統架構說明（v0.2.64）
 
-## 現行架構總覽（v0.2.48 – v0.2.63）
+## 現行架構總覽（v0.2.48 – v0.2.64）
 
 MyLink Personal 由三個核心部分組成：**Windows 原生用戶端＋登入前系統服務**、**三層智慧傳輸管線（LAN/VPN → WebRTC P2P → 亞太專屬中繼）**，以及**單一 Cloudflare 免費版亞太一體化 Worker**。
 
 ```mermaid
 flowchart LR
     subgraph Viewer["主控端 Windows（WPF + VideoBridge + SIPSorcery）"]
-        VUI["MainWindow / DesktopWindow<br/>D3DImage 零拷貝 · Fant · BT.709"]
+        VUI["MainWindow / DesktopWindow (多台分頁 + 抽離合併)<br/>DesktopPane × 最多 8 台 · D3DImage 零拷貝 · BT.709"]
     end
     subgraph Host["被控端 Windows（C:\Program Files\MyLink）"]
         SVC["MyLinkService (Session 0)<br/>登入前待命 · Ctrl+Alt+Del (SAS)"]
@@ -33,7 +33,8 @@ flowchart LR
 ```
 
 ### 關鍵設計重點
-- **一體化亞太個人雲（v0.2.61）**：[worker/index.ts](worker/index.ts)、[worker/relay.ts](worker/relay.ts)、[worker/desktop.ts](worker/desktop.ts) 與 [worker/assist.ts](worker/assist.ts) 在單一 Worker 內整合三個 `locationHint: "apac"` 的 SQLite Durable Objects，熱路徑使用記憶體 `Map<WebSocket, FastPeer>` 直接轉發二進位影格，單幀上限提升至 `900 KiB`。
+- **多台同時遠端分頁與抽離／合併架構（v0.2.64）**：主控端 [MainWindow.Desktop.cs](windows/MyLink/MainWindow.Desktop.cs) 區分 `hostCall`（被控端 1 對 1 安全限制）與 `viewerCalls`（最多 8 路並發連出，管理模式／ID 連線／IP 直連混用）；[DesktopWindow.cs](windows/MyLink/DesktopWindow.cs) 作為 RustDesk 風格深海藍分頁容器承載多個 [DesktopPane.cs](windows/MyLink/DesktopPane.cs) 實例，並透過 [DesktopModifiers.cs](windows/MyLink/DesktopModifiers.cs) 動態跟隨宿主視窗句柄，支援 `↗` 抽離為獨立視窗與 `↙` 無縫合併不斷線。Worker 端 [worker/desktop.ts](worker/desktop.ts) 與 [worker/assist.ts](worker/assist.ts) 以及 [MyLinkHostService.cs](windows/MyLink/MyLinkHostService.cs) 同步支援以 36-byte Session GUID 分流多路主控端連出。
+- **一體化亞太個人雲（v0.2.61 – v0.2.64）**：[worker/index.ts](worker/index.ts)、[worker/relay.ts](worker/relay.ts)、[worker/desktop.ts](worker/desktop.ts) 與 [worker/assist.ts](worker/assist.ts) 在單一 Worker 內整合三個 `locationHint: "apac"` 的 SQLite Durable Objects，熱路徑使用記憶體 `Map<WebSocket, Map<string, FastRoute>>` 直接轉發二進位影格，單幀上限提升至 `900 KiB`。
 - **三層自動路由與雙層加密（v0.2.60 – v0.2.63）**：
   1. [DesktopLan.cs](windows/MyLink/DesktopLan.cs)：優先嘗試同子網、跨子網與 Tailscale（`100.64.0.0/10`）／WireGuard／ZeroTier TCP 加密直連。
   2. [DesktopP2p.cs](windows/MyLink/DesktopP2p.cs)：跨網時背景透過 Cloudflare／Google STUN 進行 WebRTC ICE/DTLS/SCTP 打洞（在 DTLS 上再疊加呼叫綁定 `DesktopCipher` 與 `48 KiB` 分片背壓），穿透成功自動切換「跨網 P2P 直連」，失敗或中斷秒回亞太高速中繼。
