@@ -51,7 +51,7 @@ internal sealed class RelayVideo
         else
         {
             pressure = Math.Max(0, pressure - 1);
-            if (Level > 0 && ++good >= 3 * fps)
+            if (Level > 0 && ++good >= 2 * fps)
             {
                 if (baseline * Profiles[Level - 1].Fps < (MaxRequests - 1) * 1000 &&
                     decodeMs < 850 / Profiles[Level - 1].Fps) --Level;
@@ -77,15 +77,16 @@ internal sealed class RelayVideo
         {
             selection = settings;
             Level = pressure = good = 0;
-            settling = 12;
+            settling = 6;
             baseline = long.MaxValue;
+            depth = 4;
         }
         // Creating a new hardware transform can take several round trips.
         // Let queued frames drain before measuring the new steady-state path.
         if (first)
         {
             pressure = good = 0;
-            settling = depth * 2 + 6;
+            settling = Math.Min(depth + 4, 12);
         }
         lastMotion = Environment.TickCount64;
         int fps = settings.RelayTarget(Level, hevc).Fps;
@@ -113,16 +114,16 @@ internal sealed class RelayVideo
         else
         {
             pressure = Math.Max(pressure - 1, 0);
-            if (Level > 0 && ++good >= 3 * fps)
+            if (Level > 0 && ++good >= 2 * fps)
             {
                 --Level;
                 good = 0;
                 settling = depth;
             }
         }
-        int target = Math.Clamp((int)Math.Ceiling(baseline / interval) + 2, 2, ExtendedLimit);
+        int target = Math.Clamp((int)Math.Ceiling(baseline / interval) + 3, 4, ExtendedLimit);
         if (slow && depth > 2) return depth;
-        return depth = Math.Min(depth + 2, target);
+        return depth = Math.Min(depth + 3, target);
     }
 
     // The existing Worker accepts 256 KiB including the authenticated envelope.

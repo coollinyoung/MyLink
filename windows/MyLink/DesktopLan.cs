@@ -78,7 +78,7 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
         Protection = 0xE6, CaptureChoice = 0xE7, CaptureStatus = 0xE8,
         VideoReport = 0xE9, ShowPlayer = 0xEA, ReversePort = 0xEB, Pipeline = 0xEC,
         RouteReport = 0xED, InputReport = 0xEE, DirectStart = 0xEF, KeyboardReady = 0xF0,
-        StageStatus = 0xF1, SendSas = 0xF2, SasResult = 0xF3;
+        StageStatus = 0xF1, SendSas = 0xF2, SasResult = 0xF3, FastReady = 0xFA;
     internal RouteStatus Status { get; private set; } = RouteStatus.Failed;
     // The original fields stay compatible with v0.2.2–6. An old peer omits
     // Attempt and always dials from the viewer to the host.
@@ -203,7 +203,7 @@ internal sealed class DesktopLan(Guid instance, Guid id, bool viewer, LanAddress
         var (local, remote, _, _) = Selected;
         cipher.Connect(intro.Key);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token);
-        timeout.CancelAfter(SupportsRetry ? 2200 : 4000);
+        timeout.CancelAfter(SupportsRetry ? 1200 : 2500);
         var ct = timeout.Token;
         byte[] Answer(int port) => [Offer, .. JsonSerializer.SerializeToUtf8Bytes(
             Describe([addresses.First(a => a.Address.Equals(local))], port, intro.Attempt, remote.ToString()))];

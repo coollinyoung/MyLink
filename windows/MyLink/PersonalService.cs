@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -26,12 +27,33 @@ internal sealed partial class PersonalService(Uri origin)
         MaxResponseContentBufferSize = 256 * 1024
     };
 
+    internal static async ValueTask<System.IO.Stream> OpenFastTcp(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp)
+        {
+            NoDelay = true,
+            SendBufferSize = 256 * 1024,
+            ReceiveBufferSize = 256 * 1024
+        };
+        try
+        {
+            await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
     private static SocketsHttpHandler NewHandler() => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
         ConnectTimeout = TimeSpan.FromSeconds(10),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(3)
+        PooledConnectionLifetime = TimeSpan.FromMinutes(3),
+        ConnectCallback = OpenFastTcp
     };
 
     public string Address { get; } = origin.GetLeftPart(UriPartial.Authority);

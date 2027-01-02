@@ -35,14 +35,21 @@ internal static partial class Program
             catch (System.IO.InvalidDataException) { }
         }
         var extended = new RelayVideo();
+        int initialDepth = extended.ObserveStream(default, 140, 10, 4, true, first: true);
+        Expect(initialDepth >= 4, $"Initial relay stream depth too conservative: {initialDepth}");
         int pipeline = 0;
         for (int i = 0; i < 240; ++i)
             pipeline = extended.ObserveStream(default, 165 + i % 70, 35 + i % 70, 4, true);
         Expect(extended.Level == 0 && pipeline is >= 9 and <= RelayVideo.ExtendedLimit, "Steady 130 ms misclassified");
         for (int i = 0; i < 150; ++i) extended.ObserveStream(default, 480, 12, 6, true);
         Expect(extended.Level == RelayVideo.Levels - 1, "Relay ignored network queues");
-        for (int i = 0; i < 1000; ++i) extended.ObserveStream(default, 160, 30, 4, true);
-        Expect(extended.Level == 0, "Relay did not recover");
+        for (int i = 0; i < 700; ++i) extended.ObserveStream(default, 160, 30, 4, true);
+        Expect(extended.Level == 0, "Relay did not recover within accelerated window");
+        Expect(DesktopInput.Decode(DesktopInput.FastCapabilities.Encode()) == DesktopInput.FastCapabilities,
+            "FastCapabilities encode/decode mismatch");
+        Expect(MainWindow.CaptureGap(false, false, 0) <= 25 && MainWindow.CaptureGap(false, true, 500) <= 65 &&
+            MainWindow.CaptureGap(true, true, 50) <= 16 && MainWindow.CaptureGap(true, true, 500) >= 40,
+            "Unexpected relay or direct capture gap");
         var relay = new RelayVideo();
         var large = new byte[DesktopVideo.Limit];
         "MLV1"u8.CopyTo(large);

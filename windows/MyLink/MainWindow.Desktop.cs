@@ -86,6 +86,7 @@ public partial class MainWindow
         public readonly Queue<byte[]> PendingRelay = new();
         public bool RelayOffered, RelayReady;
         public bool SettingsOffered, SettingsReady, SizeOffered, SizeReady, DisableHevc;
+        public bool FastOffered, FastReady;
         public int DecodeLimit = 3840;
         public int DirectDepth => SizeReady ? 3 : 2;
         public VideoSettings? Settings;
@@ -606,6 +607,7 @@ public partial class MainWindow
                 current.RelayOffered = current.RelayReady = false;
                 current.SettingsOffered = current.SettingsReady = false;
                 current.SizeOffered = current.SizeReady = false;
+                current.FastOffered = current.FastReady = false;
                 current.LanAttempt = 0;
                 current.RetryAt = Environment.TickCount64 + 300;
                 RequestFrame(current);
@@ -625,25 +627,43 @@ public partial class MainWindow
                 outcome: data[1] == 1 ? IdleEnd : NormalEnd);
             return;
         }
+        if (current.Viewer && current.FastOffered && !current.FastReady &&
+            data is [DesktopLan.FastReady, var fastPolicy, var fastCaps] && fastPolicy <= 31)
+        {
+            current.FastReady = true;
+            current.CaptureOptions = current.VideoOptions = current.StreamOptions = current.Pipeline = true;
+            current.Diagnostics = true;
+            current.Window.ReportInput(InputStatus.Ready);
+            if ((fastCaps & 1) != 0 && !current.KeyboardOptions)
+            {
+                current.KeyboardOptions = true;
+                current.Window.EnableShortcuts();
+            }
+            if (!current.ViewOnly && !current.PeerPolicy)
+            {
+                current.PolicyOffered = true;
+                ApplyPeerPolicy(current, fastPolicy);
+            }
+            if ((fastCaps & 2) != 0 && !current.Direct)
+            {
+                current.RelayOffered = current.RelayReady = true;
+                current.Window.RelayVideoAvailable = true;
+            }
+            if ((fastCaps & 4) != 0)
+            {
+                current.SettingsOffered = current.SettingsReady = true;
+                current.Window.EnableVideoSettings();
+            }
+            if ((fastCaps & 8) != 0)
+            {
+                current.SizeOffered = current.SizeReady = true;
+                current.Window.EnableResolution();
+            }
+            return;
+        }
         if (current.Viewer && current.PolicyOffered && !current.PeerPolicy && data is [PolicyReply, var flags] && flags <= 31)
         {
-            current.PeerPolicy = true;
-            if ((flags & 1) == 0 && !current.ViewOnly)
-            {
-                current.ViewOnly = current.Window.ViewOnly = true;
-                current.Window.Title += "（僅觀看）";
-                current.Window.OpenPlayer.Visibility = Visibility.Collapsed;
-            }
-            if ((flags & 2) == 0 || current.ViewOnly)
-                current.Window.ShowSound(false, false, "本次連線未授權分享聲音。");
-            if (!current.ViewOnly && (flags & 28) != 28)
-            {
-                var limits = new List<string>();
-                if ((flags & 4) == 0) limits.Add("文字複製");
-                if ((flags & 8) == 0) limits.Add("傳入檔案");
-                if ((flags & 16) == 0) limits.Add("取出檔案");
-                current.Window.Title += "  ·  未授權" + string.Join("、", limits);
-            }
+            ApplyPeerPolicy(current, flags);
             return;
         }
         if (current.Viewer && current.SettingsOffered && data is [VideoSettings.Ready])
@@ -792,12 +812,42 @@ public partial class MainWindow
         current.DecodingRelay = false;
     }
 
+    private static void ApplyPeerPolicy(Call current, byte flags)
+    {
+        current.PeerPolicy = true;
+        if ((flags & 1) == 0 && !current.ViewOnly)
+        {
+            current.ViewOnly = current.Window.ViewOnly = true;
+            current.Window.Title += "（僅觀看）";
+            current.Window.OpenPlayer.Visibility = Visibility.Collapsed;
+        }
+        if ((flags & 2) == 0 || current.ViewOnly)
+            current.Window.ShowSound(false, false, "本次連線未授權分享聲音。");
+        if (!current.ViewOnly && (flags & 28) != 28)
+        {
+            var limits = new List<string>();
+            if ((flags & 4) == 0) limits.Add("文字複製");
+            if ((flags & 8) == 0) limits.Add("傳入檔案");
+            if ((flags & 16) == 0) limits.Add("取出檔案");
+            current.Window.Title += "  ·  未授權" + string.Join("、", limits);
+        }
+    }
+
     // Give a new viewer one relay round trip to send its interface list.
     // No request for pixels is lost if the other end has no LAN interface.
     private async Task WaitForInvitation(Call current)
     {
-        await Task.Delay(900);
+        await Task.Delay(400);
         if (call == current && current.HoldingFirst && !current.Negotiating)
+            ResumeFirstFrame(current);
+    }
+
+    // Do not block the first cloud frame behind a slow WAN/same-subnet TCP timeout.
+    // If LAN connects shortly after, DisplayFrame switches over seamlessly.
+    private async Task ReleaseFirstSoon(Call current)
+    {
+        await Task.Delay(450);
+        if (call == current && current.HoldingFirst && !current.Connected)
             ResumeFirstFrame(current);
     }
 
@@ -838,7 +888,7 @@ public partial class MainWindow
             var addresses = LocalNetworks();
             if (addresses.Length == 0) { current.Window.ReportRoute(RouteStatus.NoLocal); return; }
             current.Lan = new DesktopLan(current.Instance, current.Id, true, addresses, ++current.LanAttempt);
-            if (current.LanAttempt <= 4) current.RetryAt = Environment.TickCount64 + 5000;
+            if (current.LanAttempt <= 2) current.RetryAt = Environment.TickCount64 + 15000;
             _ = SendPacket(current, current.Lan.Invitation());
         }
         catch { current.Lan?.Dispose(); current.Lan = null; current.Window.ReportRoute(RouteStatus.Failed); }
@@ -854,6 +904,7 @@ public partial class MainWindow
                 current.Lan?.Dispose();
                 current.Connected = false;
                 current.Lan = new DesktopLan(current.Instance, current.Id, false, LocalNetworks());
+                if (current.HoldingFirst) _ = ReleaseFirstSoon(current);
             }
             if (current.Lan != null && await current.Lan.Connect(intro, packet => SendPacket(current, packet))
                 && call == current)
@@ -1007,7 +1058,11 @@ public partial class MainWindow
     // Send a normal/idle close only to hosts that negotiated the new capability.
     private static async Task FinishIp(IpChannel channel, bool idle)
     {
-        try { await channel.Write([IpEnd, (byte)(idle ? 1 : 0)], true); }
+        try
+        {
+            await channel.Write([IpEnd, (byte)(idle ? 1 : 0)], true);
+            await channel.ShutdownAsync();
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException) { }
         finally { channel.Dispose(); }
     }
@@ -1017,7 +1072,36 @@ public partial class MainWindow
         current.Requested.Enqueue(Environment.TickCount64);
         // A 0.2.2 host accepts this as a normal frame request and never
         // receives new control messages it would mistake for input.
-        if (current.Modern && !current.CaptureOptions && current.Stage == ServiceStage.NormalDesktop)
+        if (current.Modern && !current.FastOffered && current.Stage == ServiceStage.NormalDesktop)
+        {
+            current.FastOffered = true;
+            _ = SendInputPacket(current, DesktopInput.FastCapabilities.Encode());
+        }
+        else if (current.Modern && !current.StreamOptions && current.Stage == ServiceStage.NormalDesktop)
+        {
+            current.StreamOptions = true;
+            _ = SendInputPacket(current, DesktopInput.StreamOptions.Encode());
+        }
+        else if (!current.Direct && current.Pipeline && !current.RelayOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
+        {
+            // A previous host interprets this as an ordinary JPEG request.
+            current.RelayOffered = true;
+            _ = SendPacket(current, DesktopInput.RelayOptions.Encode());
+        }
+        else if (current.Modern && !current.SettingsOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
+        {
+            current.SettingsOffered = true;
+            _ = SendInputPacket(current, VideoSettings.Probe.Encode());
+        }
+        else if (current.SettingsReady && !current.SizeOffered &&
+            current.Stage == ServiceStage.NormalDesktop)
+        {
+            current.SizeOffered = true;
+            _ = SendInputPacket(current, VideoSettings.SizeProbe.Encode());
+        }
+        else if (current.Modern && !current.CaptureOptions && current.Stage == ServiceStage.NormalDesktop)
         {
             current.CaptureOptions = true;
             _ = SendInputPacket(current, DesktopInput.CaptureOptions.Encode());
@@ -1027,11 +1111,6 @@ public partial class MainWindow
             // v0.2.3 treats this as a normal frame. Only show the button after a reply.
             current.VideoOptions = true;
             _ = SendInputPacket(current, DesktopInput.VideoOptions.Encode());
-        }
-        else if (current.Modern && !current.StreamOptions && current.Stage == ServiceStage.NormalDesktop)
-        {
-            current.StreamOptions = true;
-            _ = SendInputPacket(current, DesktopInput.StreamOptions.Encode());
         }
         else if (current.Modern && !current.Diagnostics)
         {
@@ -1092,25 +1171,6 @@ public partial class MainWindow
         {
             current.TreeOffered = true;
             _ = SendInputPacket(current, PasteWire.TreeProbe.Encode());
-        }
-        else if (!current.Direct && current.Pipeline && !current.RelayOffered &&
-            current.Stage == ServiceStage.NormalDesktop)
-        {
-            // A previous host interprets this as an ordinary JPEG request.
-            current.RelayOffered = true;
-            _ = SendPacket(current, DesktopInput.RelayOptions.Encode());
-        }
-        else if (current.Modern && !current.SettingsOffered &&
-            current.Stage == ServiceStage.NormalDesktop)
-        {
-            current.SettingsOffered = true;
-            _ = SendInputPacket(current, VideoSettings.Probe.Encode());
-        }
-        else if (current.SettingsReady && !current.SizeOffered &&
-            current.Stage == ServiceStage.NormalDesktop)
-        {
-            current.SizeOffered = true;
-            _ = SendInputPacket(current, VideoSettings.SizeProbe.Encode());
         }
         else if (current.SettingsReady && (current.Direct || current.RelayReady))
         {
@@ -1208,6 +1268,8 @@ public partial class MainWindow
             int depth = current.Direct ? current.DirectDepth : current.SettingsReady && video && frame != null ?
                 current.Relay.ObserveStream(current.Window.Selection, elapsed, DesktopVideo.ServiceTime(data), current.DecodeMs,
                     hevc, width, data[4] == 1) :
+                current.SettingsReady && current.RelayReady && !video ?
+                (elapsed > 350 ? 2 : 4) :
                 current.RelayReady ?
                 current.Relay.Observe(elapsed, data.Length, video && !current.SettingsReady, current.DecodeMs) :
                 RelayDepth(current.Pipeline, elapsed, data.Length);
@@ -1295,6 +1357,19 @@ public partial class MainWindow
             _ = SendPacket(current, [DesktopLan.Hello]);
             _ = WaitForInvitation(current);
             return;
+        }
+        if (current.Modern && !current.FastReady && input == DesktopInput.FastCapabilities)
+        {
+            current.FastReady = true;
+            current.CaptureOptions = current.VideoOptions = current.Pipeline = current.Diagnostics = true;
+            current.SettingsReady = current.SizeReady = true;
+            current.PeerPolicy = true;
+            if (!current.ViewOnly) current.KeyboardOptions = true;
+            if (!current.Direct) current.RelayReady = true;
+            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8);
+            _ = SendPacket(current, [DesktopLan.FastReady, current.Permissions.Flags, capFlags]);
+            if (!current.Direct && current.LastRoute is { } reason)
+                _ = SendPacket(current, [DesktopLan.RouteReport, (byte)reason]);
         }
         if (current.Modern && input == DesktopInput.CaptureOptions) current.CaptureOptions = true;
         if (current.CaptureOptions && input == DesktopInput.VideoOptions) current.VideoOptions = true;
@@ -1581,6 +1656,6 @@ public partial class MainWindow
     }
 
     internal static int CaptureGap(bool direct, bool unchanged, long quietMs) =>
-        unchanged && quietMs >= 300 ? (direct ? 45 : 100) :
-        direct ? (unchanged ? 7 : 16) : 55;
+        unchanged && quietMs >= 300 ? (direct ? 45 : 60) :
+        direct ? (unchanged ? 7 : 16) : 22;
 }

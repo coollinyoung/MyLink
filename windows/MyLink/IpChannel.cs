@@ -223,6 +223,23 @@ internal sealed class IpChannel : IDisposable
         return (data, header[0] == 1);
     }
 
+    internal async Task ShutdownAsync()
+    {
+        if (stop.IsCancellationRequested) return;
+        try
+        {
+            await stream.FlushAsync(stop.Token).ConfigureAwait(false);
+            await stream.ShutdownAsync().ConfigureAwait(false);
+            client.Client.Shutdown(SocketShutdown.Send);
+            // Briefly wait for the peer to read IpEnd and close before Dispose()
+            // so unread client requests on Windows loopback do not trigger a TCP RST.
+            using var drain = new CancellationTokenSource(200);
+            var scratch = new byte[256];
+            while (await client.Client.ReceiveAsync(scratch, drain.Token).ConfigureAwait(false) > 0) { }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { }
+    }
+
     public void Dispose()
     {
         if (stop.IsCancellationRequested) return;

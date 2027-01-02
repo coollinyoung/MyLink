@@ -121,9 +121,13 @@ internal sealed class AssistConnection : IDisposable
     internal static readonly Guid Protocol = new("818f86d1-76c9-4097-b950-081f89a71cf0");
     private static readonly HttpMessageInvoker Transport = new(new SocketsHttpHandler
     {
-        AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10)
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        ConnectCallback = PersonalService.OpenFastTcp
     });
     private readonly ClientWebSocket socket = new();
+    private readonly byte[] receiveBuffer = new byte[64 * 1024];
     private readonly SemaphoreSlim writes = new(1);
     private readonly CancellationTokenSource lifetime = new();
     private bool disposed;
@@ -135,6 +139,7 @@ internal sealed class AssistConnection : IDisposable
     internal async Task Register(Uri uri, AssistIdentity identity, CancellationToken ct)
     {
         if (uri != Center && !(uri.Scheme == "ws" && uri.IsLoopback)) throw new InvalidDataException();
+        socket.Options.SetBuffer(64 * 1024, 64 * 1024);
         socket.Options.SetRequestHeader("Authorization", "Bearer " + identity.Load());
         socket.Options.SetRequestHeader("X-MyLink-Access", "srp1");
         socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
@@ -187,15 +192,21 @@ internal sealed class AssistConnection : IDisposable
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(78));
-        var buffer = new byte[8192];
-        using var message = new MemoryStream();
+        var part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), limit.Token);
+        bool binary = part.MessageType == WebSocketMessageType.Binary;
+        int max = binary ? 262144 : 1024;
+        if (part.MessageType == WebSocketMessageType.Close || part.Count > max) throw new WebSocketException();
+        if (part.EndOfMessage)
+            return (receiveBuffer.AsSpan(0, part.Count).ToArray(), binary);
+        using var message = new MemoryStream(Math.Max(part.Count * 2, 128 * 1024));
+        message.Write(receiveBuffer, 0, part.Count);
         while (true)
         {
-            var part = await socket.ReceiveAsync(buffer.AsMemory(), limit.Token);
-            bool binary = part.MessageType == WebSocketMessageType.Binary;
+            part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), limit.Token);
+            binary = part.MessageType == WebSocketMessageType.Binary;
             if (part.MessageType == WebSocketMessageType.Close ||
                 message.Length + part.Count > (binary ? 262144 : 1024)) throw new WebSocketException();
-            message.Write(buffer,0,part.Count);
+            message.Write(receiveBuffer, 0, part.Count);
             if (part.EndOfMessage) return (message.ToArray(), binary);
         }
     }

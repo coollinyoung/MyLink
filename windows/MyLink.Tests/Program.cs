@@ -34,6 +34,7 @@ internal static partial class Program
                 else if (args is ["--themes"]) ThemeTests(null);
                 else if (args is ["--themes", var outDir]) ThemeTests(outDir);
                 else if (args is ["--service-tests"]) await ServiceTests();
+                else if (args is ["--relay-policy"]) RelayPolicy();
                 else if (args is ["--groups"]) await TestGroups();
                 else if (args is ["--list"]) TransferLayout();
                 else if (args is ["--ip"]) await IpDirect();
