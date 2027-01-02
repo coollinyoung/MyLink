@@ -1,761 +1,522 @@
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Interop;
-using System.Windows.Threading;
+using System.Windows.Shapes;
 
 namespace MyLink;
 
-internal sealed partial class DesktopWindow : Window
+internal sealed class DesktopWindow : Window
 {
-    private readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock inputState = new()
-    {
-        Text = "點選遠端畫面後操作", Foreground = Brushes.LightSteelBlue, VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(0, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis
-    };
-    private readonly TextBlock routeState = new()
-    {
-        Foreground = Brushes.LightSteelBlue, VerticalAlignment = VerticalAlignment.Center,
-        TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 12, 0)
-    };
-    internal Button ResetInput { get; } = new()
-    {
-        Content = "重設鍵鼠", IsEnabled = false, Focusable = false,
-        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(42, 83, 130)),
-        BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3),
-        ToolTip = "釋放本次控制按住的按鍵和滑鼠鍵，並將焦點移回遠端畫面。"
-    };
-    internal InputStatus? LastInput { get; private set; }
-    internal RouteStatus? Route { get; private set; }
-    private readonly HashSet<short> held = [];
-    private readonly DesktopModifiers? modifiers;
-    internal bool ViewOnly { get; set; }
-    internal bool ShortcutsReady { get; private set; }
-    internal bool ForwardingModifiers => modifiers?.Active == true;
-    internal void EnableShortcuts()
-    {
-        if (ViewOnly) return;
-        ShortcutsReady = true;
-        RefreshModifiers();
-    }
-    private long waitingSince, lastReply, checkingSince;
+    private static readonly Brush BarBg = new SolidColorBrush(Color.FromRgb(15, 26, 46));
+    private static readonly Brush BarBorder = new SolidColorBrush(Color.FromRgb(30, 51, 84));
+    private static readonly Brush TabActiveBg = new SolidColorBrush(Color.FromRgb(32, 59, 104));
+    private static readonly Brush TabInactiveBg = new SolidColorBrush(Color.FromRgb(22, 38, 66));
+    private static readonly Brush TabHoverBg = new SolidColorBrush(Color.FromRgb(27, 49, 86));
+    private static readonly Brush AccentBlue = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+    private static readonly Brush BadgeBg = new SolidColorBrush(Color.FromRgb(15, 23, 42));
+    private static readonly Brush ActionBg = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+    private static readonly Brush ActionHoverBg = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+    private static readonly Brush MergeBg = new SolidColorBrush(Color.FromRgb(22, 78, 99));
+    private static readonly Brush TextPrimary = new SolidColorBrush(Color.FromRgb(248, 250, 252));
+    private static readonly Brush TextMuted = new SolidColorBrush(Color.FromRgb(203, 213, 225));
+    private static readonly Brush CloseHoverBg = new SolidColorBrush(Color.FromRgb(220, 38, 38));
 
-    internal void ReportRoute(RouteStatus result)
-    {
-        Route = result;
-        if (result == RouteStatus.Checking) checkingSince = Environment.TickCount64;
-        routeState.Text = result switch
-        {
-            RouteStatus.NoLocal => "本機沒有可用的私有 IPv4 位址",
-            RouteStatus.NoRemote => "對方沒有可用的私有 IPv4 位址",
-            RouteStatus.DifferentNetwork => "沒有可用的私有 IPv4 路徑，請確認兩端已更新",
-            RouteStatus.InvalidPort => "區網連接埠不在允許範圍",
-            RouteStatus.TimedOut => "區網連線逾時，將自動重試",
-            RouteStatus.Denied => "系統拒絕區網連線",
-            RouteStatus.Unreachable => "區網無法連到對方",
-            RouteStatus.Lost => "直連中斷，已切回雲端",
-            RouteStatus.Connected => "已建立加密直連",
-            RouteStatus.Checking => "正在確認區網路徑",
-            RouteStatus.P2pChecking => "正在嘗試跨網 P2P 直連（雲端中繼串流中）",
-            _ => "區網協商未完成"
-        };
-        routeState.ToolTip = routeState.Text;
-    }
+    private readonly List<DesktopPane> panes = [];
+    private readonly Border tabBar;
+    private readonly StackPanel tabStrip = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly ScrollViewer tabScroll;
+    private readonly Button mergeButton;
+    private readonly Button dashboardButton;
+    private readonly Border contentHost = new() { Background = new SolidColorBrush(Color.FromRgb(17, 32, 58)) };
 
-    internal void ReportInput(InputStatus result)
-    {
-        LastInput = result;
-        waitingSince = 0;
-        lastReply = Environment.TickCount64;
-        inputState.Foreground = result == InputStatus.Failed ? Brushes.Gold : Brushes.LightSteelBlue;
-        inputState.Text = result switch
-        {
-            InputStatus.Mouse => "被控端已接收滑鼠操作",
-            InputStatus.Keyboard => "被控端已接收鍵盤操作",
-            InputStatus.Reset => "已重設，請再點選遠端畫面",
-            InputStatus.Failed => "被控端無法套用輸入，請確認螢幕已就緒並切回一般視窗",
-            _ => "鍵鼠已就緒"
-        };
-        inputState.ToolTip = inputState.Text;
-    }
+    private DesktopPane? activePane;
+    private bool canMerge;
+    private bool fullscreen;
+    private WindowState previousState = WindowState.Normal;
+    private bool forceClosing;
 
-    internal void ExpectInput(DesktopInput input)
-    {
-        if (LastInput == null || waitingSince != 0) return;
-        if (input != DesktopInput.Reset && (Environment.TickCount64 - lastReply < 1200 ||
-            input.Action is not (DesktopAction.Down or DesktopAction.Wheel or DesktopAction.KeyDown or DesktopAction.Text)))
-            return;
-        waitingSince = Environment.TickCount64;
-    }
+    internal IReadOnlyList<DesktopPane> Panes => panes;
+    internal DesktopPane? ActivePane => activePane;
+    internal bool IsFullscreen => fullscreen;
 
-    internal void CheckInput(long now)
-    {
-        if (Route == RouteStatus.Checking && now - checkingSince >= 5000)
-        {
-            routeState.Text = "尚未收到直連結果，請確認兩端版本";
-            routeState.ToolTip = routeState.Text;
-        }
-        if (waitingSince == 0 || now - waitingSince < 3000) return;
-        waitingSince = 0;
-        inputState.Foreground = Brushes.Gold;
-        inputState.Text = "未收到鍵鼠回應，請重設鍵鼠或重新連線";
-        inputState.ToolTip = inputState.Text;
-    }
-    private readonly TextBlock protectedVideo = new()
-    {
-        Text = "Windows 已遮蔽部分受保護的畫面。", Foreground = Brushes.Gold,
-        Padding = new Thickness(14, 4, 10, 6), Visibility = Visibility.Collapsed
-    };
-    private readonly Border preLoginBanner = new()
-    {
-        Background = new SolidColorBrush(Color.FromRgb(166, 86, 12)),
-        CornerRadius = new CornerRadius(6), Margin = new Thickness(10, 0, 10, 10),
-        Padding = new Thickness(12, 6, 12, 6), HorizontalAlignment = HorizontalAlignment.Left,
-        VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed
-    };
-    private readonly TextBlock preLoginText = new()
-    {
-        Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeights.SemiBold,
-        TextWrapping = TextWrapping.Wrap
-    };
-    internal Button SendSasButton { get; } = new()
-    {
-        Content = "傳送 Ctrl+Alt+Del", Visibility = Visibility.Collapsed, Focusable = false,
-        Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromRgb(186, 94, 12)),
-        BorderThickness = new Thickness(0), Padding = new Thickness(10, 5, 10, 5),
-        Margin = new Thickness(4, 0, 4, 0), FontSize = 13, FontWeight = FontWeights.SemiBold,
-        Cursor = Cursors.Hand,
-        ToolTip = "向被控端 Windows 主控台傳送安全注意序列（Ctrl+Alt+Del），本機不受影響。"
-    };
-    internal event Action? SendSasRequested;
-    internal ServiceStage CurrentServiceStage { get; private set; } = ServiceStage.NormalDesktop;
+    internal event Action? DashboardRequested;
+    internal event Action<DesktopPane>? ActivePaneChanged;
+    internal event Action<DesktopWindow>? WindowClosed;
 
-    internal void SetServiceStage(ServiceStage stage)
-    {
-        CurrentServiceStage = stage;
-        if (stage == ServiceStage.PreLoginConsole)
-        {
-            SendSasButton.Visibility = Visibility.Visible;
-            SendSasButton.IsEnabled = true;
-            preLoginText.Text = "登入前主控台（受限模式）· 僅提供 Windows 原生登入操作，已停用剪貼簿、傳檔與聲音";
-            preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(166, 86, 12));
-            preLoginBanner.Visibility = Visibility.Visible;
-            ime.Visibility = Visibility.Collapsed;
-            OpenPlayer.Visibility = Visibility.Collapsed;
-            SourcePicker.Visibility = Visibility.Collapsed;
-            ShowSound(false, false, "登入前模式已停用遠端聲音。");
-            Title = peer + "  ·  MyLink 登入前主控台（受限模式）";
-            ShowTools();
-        }
-        else if (stage == ServiceStage.Transitioning)
-        {
-            SendSasButton.Visibility = Visibility.Collapsed;
-            preLoginText.Text = "Windows 已驗證登入，正在銜接一般桌面…";
-            preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(30, 92, 178));
-            preLoginBanner.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            SendSasButton.Visibility = Visibility.Collapsed;
-            preLoginBanner.Visibility = Visibility.Collapsed;
-            Title = peer + "  ·  MyLink 遠端桌面" + (ViewOnly ? "（僅觀看）" : "");
-            if (!ViewOnly && Modern) ime.Visibility = Visibility.Visible;
-        }
-    }
+    internal DesktopWindow(string name) : this(new DesktopPane(name)) { }
 
-    internal void ReportSasResult(SasOutcome outcome)
+    internal DesktopWindow(DesktopPane initialPane)
     {
-        preLoginBanner.Visibility = Visibility.Visible;
-        switch (outcome)
-        {
-            case SasOutcome.Sent:
-                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(22, 114, 72));
-                preLoginText.Text = "已向被控端傳送 Ctrl+Alt+Del。請在 Windows 原生畫面輸入帳密。";
-                break;
-            case SasOutcome.PolicyBlocked:
-                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(168, 36, 44));
-                preLoginText.Text = "被控端 Windows 原則禁止服務傳送 Ctrl+Alt+Del（SoftwareSASGeneration 未啟用）。";
-                break;
-            case SasOutcome.NotInPreLogin:
-                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(166, 86, 12));
-                preLoginText.Text = "目前不在登入前畫面，未傳送 Ctrl+Alt+Del。";
-                break;
-            default:
-                preLoginBanner.Background = new SolidColorBrush(Color.FromRgb(168, 36, 44));
-                preLoginText.Text = "此系統不支援遠端傳送 Ctrl+Alt+Del，請檢查系統政策或服務狀態。";
-                break;
-        }
-    }
-    internal void ShowProtection(bool masked)
-    {
-        protectedVideo.Visibility = masked ? Visibility.Visible : Visibility.Collapsed;
-        SourcePicker.IsEnabled = !masked && !changingSource;
-        OpenPlayer.IsEnabled = !masked;
-    }
-    internal Button OpenPlayer { get; } = new()
-    {
-        Content = "相容播放", Visibility = Visibility.Collapsed, Foreground = Brushes.White,
-        Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 8, 0),
-        Background = new SolidColorBrush(Color.FromRgb(42, 83, 163)), BorderThickness = new Thickness(0),
-        ToolTip = "若 MPC-HC 仍全黑，請先暫停原播放器，再於被控端選擇 MP4。只分享畫面，不傳送原檔或聲音。"
-    };
-    internal VideoStatus Video { get; private set; }
-    internal void ReportVideo(VideoStatus video)
-    {
-        Video = video;
-        OpenPlayer.Visibility = ViewOnly ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    internal ComboBox SourcePicker { get; } = new()
-    {
-        Visibility = Visibility.Collapsed, MinWidth = 120, FontSize = 13,
-        Margin = new Thickness(0, 0, 10, 0), Padding = new Thickness(8, 5, 6, 5),
-        VerticalContentAlignment = VerticalAlignment.Center,
-        ToolTip = "使用 WGC 時會嘗試修復前景 MPC-HC 的全黑影片。"
-    };
-    private bool changingSource;
-    internal CaptureMode? ActiveMode { get; private set; }
-    internal event Action<CaptureMode>? SelectSource;
-
-    internal void ReportSource(CaptureMode requested, CaptureMode actual)
-    {
-        changingSource = true;
-        ActiveMode = actual;
-        UpdateHelp();
-        SourcePicker.SelectedIndex = (int)requested;
-        SourcePicker.Visibility = Visibility.Visible;
-        SourcePicker.IsEnabled = protectedVideo.Visibility != Visibility.Visible;
-        changingSource = false;
-        if (requested != actual)
-        {
-            status.Text = $"目前使用 {actual}（{requested} 無法使用）";
-            status.ToolTip = $"被控端無法使用 {requested}，已改用 {actual}。";
-        }
-        else status.ToolTip = FrameTip;
-    }
-    private const string FrameTip = "FPS 計算影像更新次數。Mbps 是實際收到的影像資料量。畫面回應從要求畫面算到解碼完成，包含網路和擷取。";
-    private readonly DesktopViewport viewport = new();
-    private Image screen => viewport.Screen;
-    private readonly DispatcherTimer moves = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(24) };
-    private readonly TextBox ime = new()
-    {
-        FontSize = 15, Padding = new Thickness(10, 4, 10, 4), IsUndoEnabled = false,
-        BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed,
-        ToolTip = "若需本機選字，先點遠端文件，再點此欄輸入。選字後自動送出。"
-    };
-    private bool composing, pointerInside;
-    private long sampledAt = Environment.TickCount64;
-    private int frames;
-    private long receivedBytes, lastMove;
-    private int response;
-    private readonly string peer;
-    internal bool Direct { get; private set; }
-    internal bool Modern => ime.Visibility == Visibility.Visible;
-    private DesktopInput? move;
-    internal bool HasFrame => screen.Source != null;
-    internal event Action<DesktopInput>? Control;
-    internal Button Disconnect { get; }
-
-    internal DesktopWindow(string name)
-    {
-        peer = name;
-        Title = name + "  ·  MyLink 遠端桌面";
         Background = new SolidColorBrush(Color.FromRgb(17, 32, 58));
         FontFamily = new FontFamily("Microsoft JhengHei UI");
-        Disconnect = new Button
-        {
-            Content = "中斷連線",
-            Padding = new Thickness(14, 6, 14, 6), Background = Brushes.Firebrick,
-            Foreground = Brushes.White, BorderThickness = new Thickness(0), FontWeight = FontWeights.Bold
-        };
-        Disconnect.Click += (_, _) => Close();
-        preLoginBanner.Child = preLoginText;
-        SendSasButton.Click += (_, _) => SendSasRequested?.Invoke();
-        SourcePicker.ItemsSource = new[] { "擷取　WGC", "擷取　DXGI", "擷取　GDI" };
-        SourcePicker.SelectionChanged += (_, _) =>
-        {
-            if (changingSource || !SourcePicker.IsEnabled || SourcePicker.SelectedIndex is < 0 or > 2) return;
-            changingSource = true;
-            SourcePicker.IsEnabled = false;
-            SelectSource?.Invoke((CaptureMode)SourcePicker.SelectedIndex);
-        };
-        SourcePicker.DropDownClosed += (_, _) => { if (HasFrame && IsActive) FocusInput(); };
-        status.Text = "正在連接  " + name + "…";
-        status.TextTrimming = TextTrimming.CharacterEllipsis;
-        status.ToolTip = name;
-        modifiers = new DesktopModifiers(this, Eligible, (key, up) => ForwardKey(new DesktopInput(
-            up ? DesktopAction.KeyUp : DesktopAction.KeyDown, Value: key)));
         Width = Math.Min(1180, SystemParameters.WorkArea.Width * .92);
         Height = Math.Min(800, SystemParameters.WorkArea.Height * .92);
         MinWidth = 420;
         MinHeight = 280;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var root = new Grid { ClipToBounds = true };
-        ResetInput.Click += (_, _) =>
+
+        tabScroll = new ScrollViewer
         {
-            if (!HasFrame) return;
-            move = null;
-            held.Clear();
-            consumingV = false;
-            moves.Stop();
-            composing = false;
-            ime.Clear();
-            if (screen.IsMouseCaptured) screen.ReleaseMouseCapture();
-            if (IsActive) screen.Focus();
-            Control?.Invoke(DesktopInput.Reset);
+            Content = tabStrip,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            Padding = new Thickness(6, 0, 6, 0)
         };
-        var typing = new Grid { Background = Brushes.White, VerticalAlignment = VerticalAlignment.Bottom };
-        ime.Margin = new Thickness(0, 0, 45, 0);
-        typing.Children.Add(ime);
-        typing.Children.Add(new TextBlock
+        tabScroll.PreviewMouseWheel += (_, e) =>
         {
-            Text = "本機選字　·　選字完成即送出，移回畫面使用被控端輸入法",
-            Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brushes.SlateGray, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis
-        });
-        typing.Visibility = Visibility.Collapsed;
-        ime.IsVisibleChanged += (_, _) => { if (!ime.IsVisible) composing = false; };
-        ime.TextChanged += (_, _) => typing.Children[1].Visibility =
-            ime.Text.Length == 0 && !composing ? Visibility.Visible : Visibility.Hidden;
-        InputMethod.SetIsInputMethodEnabled(ime, true);
-        TextCompositionManager.AddPreviewTextInputStartHandler(ime, (_, _) =>
+            tabScroll.ScrollToHorizontalOffset(tabScroll.HorizontalOffset - e.Delta * 0.6);
+            e.Handled = true;
+        };
+
+        mergeButton = MakeBarButton("↙ 合併分頁", "將此獨立視窗合併回主遠端分頁視窗", MergeBg);
+        mergeButton.Visibility = Visibility.Collapsed;
+        mergeButton.Click += (_, _) => activePane?.RequestReattach();
+
+        dashboardButton = MakeBarButton("＋ 主控台", "開啟 MyLink 主控台以連線其他電腦", ActionBg);
+        dashboardButton.Click += (_, _) => DashboardRequested?.Invoke();
+
+        var rightActions = new StackPanel
         {
-            composing = true;
-            typing.Children[1].Visibility = Visibility.Hidden;
-        });
-        ime.PreviewTextInput += (_, e) =>
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 8, 0)
+        };
+        rightActions.Children.Add(mergeButton);
+        rightActions.Children.Add(dashboardButton);
+
+        var barDock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(rightActions, Dock.Right);
+        barDock.Children.Add(rightActions);
+        barDock.Children.Add(tabScroll);
+
+        tabBar = new Border
         {
-            composing = false;
-            // Changing focus can cause TSF to finish a pending local composition.
-            // Never deliver that text on top of the remote key stream.
-            if (pointerInside) e.Handled = true;
-            else if (HasFrame && !string.IsNullOrEmpty(e.Text))
+            Height = 38,
+            Background = BarBg,
+            BorderBrush = BarBorder,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = barDock
+        };
+
+        var outer = new Grid();
+        outer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        outer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(tabBar, 0);
+        Grid.SetRow(contentHost, 1);
+        outer.Children.Add(tabBar);
+        outer.Children.Add(contentHost);
+        Content = outer;
+
+        Activated += (_, _) => activePane?.OnActivatedTab();
+        Deactivated += (_, _) => activePane?.OnDeactivatedTab();
+        PreviewKeyDown += OnWindowPreviewKeyDown;
+        Closing += (_, e) =>
+        {
+            if (!forceClosing && ShowInTaskbar && panes.Count > 1)
+            {
+                var result = MessageBox.Show(this,
+                    $"目前仍有 {panes.Count} 個遠端連線分頁，確定要關閉此視窗並中斷全部連線嗎？",
+                    "MyLink Personal", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (result != MessageBoxResult.Yes)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+        };
+        Closed += (_, _) =>
+        {
+            foreach (var pane in panes.ToArray())
+            {
+                pane.TabMetadataChanged -= OnPaneMetadataChanged;
+                pane.DetachFromHost();
+            }
+            contentHost.Child = null;
+            WindowClosed?.Invoke(this);
+        };
+
+        AddPane(initialPane, select: true);
+    }
+
+    internal void SetCanMerge(bool value)
+    {
+        if (canMerge == value) return;
+        canMerge = value;
+        RefreshTabBar();
+    }
+
+    internal void ForceClose()
+    {
+        forceClosing = true;
+        Close();
+    }
+
+    internal void ToggleFullscreen()
+    {
+        if (!fullscreen) previousState = WindowState;
+        fullscreen = !fullscreen;
+        WindowState = WindowState.Normal;
+        WindowStyle = fullscreen ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        ResizeMode = fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
+        WindowState = fullscreen ? WindowState.Maximized : previousState;
+        RefreshTabBarVisibility();
+        activePane?.SyncFullscreenButton();
+    }
+
+    internal void AddPane(DesktopPane pane, bool select = true)
+    {
+        if (panes.Contains(pane))
+        {
+            if (select) SelectPane(pane);
+            return;
+        }
+        panes.Add(pane);
+        pane.AttachTo(this);
+        pane.TabMetadataChanged += OnPaneMetadataChanged;
+        if (select || activePane == null) SelectPane(pane);
+        else RefreshTabBar();
+    }
+
+    internal void SelectPane(DesktopPane pane)
+    {
+        if (!panes.Contains(pane)) return;
+        if (ReferenceEquals(activePane, pane))
+        {
+            if (!ReferenceEquals(contentHost.Child, pane.Root)) contentHost.Child = pane.Root;
+            RefreshTabBar();
+            return;
+        }
+        activePane?.OnDeactivatedTab();
+        activePane = pane;
+        contentHost.Child = pane.Root;
+        RefreshTabBar();
+        pane.OnActivatedTab();
+        ActivePaneChanged?.Invoke(pane);
+    }
+
+    /// <summary>
+    /// Removes a pane from this window without disposing its remote session (used for detach/reattach).
+    /// Returns the remaining pane count.
+    /// </summary>
+    internal int ExtractPane(DesktopPane pane)
+    {
+        int idx = panes.IndexOf(pane);
+        if (idx < 0) return panes.Count;
+        bool wasActive = ReferenceEquals(activePane, pane);
+        pane.TabMetadataChanged -= OnPaneMetadataChanged;
+        pane.DetachFromHost();
+        panes.RemoveAt(idx);
+        if (wasActive)
+        {
+            contentHost.Child = null;
+            activePane = null;
+            if (panes.Count > 0)
+            {
+                var next = panes[Math.Min(idx, panes.Count - 1)];
+                SelectPane(next);
+            }
+        }
+        else RefreshTabBar();
+        return panes.Count;
+    }
+
+    /// <summary>
+    /// Removes a pane and disposes its UI timers/surfaces when a session ends.
+    /// Automatically closes this window when no panes remain.
+    /// </summary>
+    internal int RemovePane(DesktopPane pane, bool closeIfEmpty = true)
+    {
+        int remaining = ExtractPane(pane);
+        pane.DisposePane();
+        if (remaining == 0 && closeIfEmpty) ForceClose();
+        return remaining;
+    }
+
+    private void OnPaneMetadataChanged() => RefreshTabBar();
+
+    private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (panes.Count <= 1 || activePane?.ForwardingModifiers == true) return;
+        if (e.Key == Key.Tab && (Keyboard.Modifiers & ModifierKeys.Control) != 0 &&
+            (Keyboard.Modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) == 0)
+        {
+            int idx = activePane == null ? 0 : panes.IndexOf(activePane);
+            int step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
+            int next = (idx + step + panes.Count) % panes.Count;
+            SelectPane(panes[next]);
+            e.Handled = true;
+        }
+    }
+
+    private void RefreshTabBarVisibility()
+    {
+        tabBar.Visibility = fullscreen && panes.Count <= 1 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void RefreshTabBar()
+    {
+        RefreshTabBarVisibility();
+        mergeButton.Visibility = canMerge && panes.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
+        Title = activePane == null
+            ? "MyLink 遠端桌面"
+            : panes.Count > 1 ? $"{activePane.WindowTitle}（共 {panes.Count} 台）" : activePane.WindowTitle;
+
+        tabStrip.Children.Clear();
+        bool showDetach = panes.Count > 1;
+        foreach (var pane in panes)
+            tabStrip.Children.Add(BuildTabItem(pane, ReferenceEquals(pane, activePane), showDetach));
+    }
+
+    private Border BuildTabItem(DesktopPane pane, bool isActive, bool showDetach)
+    {
+        var item = new Border
+        {
+            Height = 32,
+            Margin = new Thickness(0, 5, 4, 0),
+            Padding = new Thickness(10, 0, 6, 0),
+            CornerRadius = new CornerRadius(7, 7, 0, 0),
+            Background = isActive ? TabActiveBg : TabInactiveBg,
+            BorderBrush = isActive ? AccentBlue : Brushes.Transparent,
+            BorderThickness = new Thickness(0, 0, 0, isActive ? 2 : 0),
+            Cursor = Cursors.Hand,
+            ToolTip = $"{pane.PeerName} · {pane.RouteBadge}"
+        };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+        var dot = new Ellipse
+        {
+            Width = 7, Height = 7,
+            Fill = pane.RouteDotBrush,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(dot);
+
+        var name = new TextBlock
+        {
+            Text = pane.PeerName,
+            Foreground = isActive ? TextPrimary : TextMuted,
+            FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+            FontSize = 12.5,
+            MaxWidth = 155,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(name);
+
+        var badge = new Border
+        {
+            Background = BadgeBg,
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(5, 1, 5, 1),
+            Margin = new Thickness(7, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = pane.RouteBadge,
+                Foreground = pane.RouteDotBrush,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold
+            }
+        };
+        row.Children.Add(badge);
+
+        if (pane.Listening)
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = "🔊",
+                FontSize = 11,
+                Foreground = TextPrimary,
+                Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "遠端聲音播放中"
+            });
+        }
+
+        if (showDetach)
+        {
+            var detach = MakeTabIconButton("↗", "獨立成新視窗（適合多螢幕並排）", ActionHoverBg);
+            detach.Margin = new Thickness(6, 0, 0, 0);
+            detach.Click += (_, e) => { e.Handled = true; pane.RequestDetach(); };
+            row.Children.Add(detach);
+        }
+
+        var close = MakeTabIconButton("×", "中斷並關閉此分頁", CloseHoverBg);
+        close.FontSize = 14;
+        close.Margin = new Thickness(showDetach ? 2 : 6, 0, 0, 0);
+        close.Click += (_, e) => { e.Handled = true; pane.RequestClose(); };
+        row.Children.Add(close);
+
+        item.Child = row;
+        item.MouseEnter += (_, _) => { if (!ReferenceEquals(pane, activePane)) item.Background = TabHoverBg; };
+        item.MouseLeave += (_, _) => { if (!ReferenceEquals(pane, activePane)) item.Background = TabInactiveBg; };
+        item.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.Handled) return;
+            SelectPane(pane);
+        };
+        item.MouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Middle)
             {
                 e.Handled = true;
-                foreach (var packet in DesktopInput.Commit(e.Text)) Control?.Invoke(packet);
-            }
-            // Let the Windows text store finish the composition before clearing pre-edit text.
-            Dispatcher.InvokeAsync(() =>
-            {
-                if (composing) return;
-                ime.Clear();
-                typing.Children[1].Visibility = Visibility.Visible;
-            });
-        };
-        DataObject.AddPastingHandler(ime, (_, e) => e.CancelCommand());
-        ime.PreviewKeyDown += KeyboardEvent;
-        ime.PreviewKeyUp += KeyboardEvent;
-        ime.LostKeyboardFocus += (_, _) => { composing = false; ime.Clear(); Release(); };
-        root.Children.Add(viewport);
-        BuildViewerBar(root, typing);
-        Content = root;
-        // The remote image is a key target, never a local IME text store.
-        // Only an explicit click in the separate text box opts into local composition.
-        InputMethod.SetIsInputMethodEnabled(screen, false);
-        screen.MouseEnter += (_, _) =>
-        {
-            pointerInside = true;
-            if (HasFrame && IsActive && !PickerOpen) FocusInput();
-        };
-        screen.MouseLeave += (_, _) => LeaveImage();
-        Activated += (_, _) =>
-        {
-            pointerInside = screen.IsMouseOver;
-            if (HasFrame && pointerInside && !PickerOpen) FocusInput();
-        };
-        screen.MouseDown += (_, e) =>
-        {
-            if (!HasFrame || ButtonId(e.ChangedButton) is not short id) return;
-            pointerInside = true;
-            FocusInput();
-            screen.CaptureMouse();
-            Pointer(e, DesktopAction.Down, id);
-        };
-        screen.MouseUp += (_, e) =>
-        {
-            if (ButtonId(e.ChangedButton) is not short id) return;
-            Pointer(e, DesktopAction.Up, id);
-            if (e.LeftButton == MouseButtonState.Released && e.RightButton == MouseButtonState.Released &&
-                e.MiddleButton == MouseButtonState.Released)
-            {
-                screen.ReleaseMouseCapture();
-                if (!pointerInside && held.Count > 0) Release();
+                pane.RequestClose();
             }
         };
-        screen.MouseWheel += (_, e) => Pointer(e, DesktopAction.Wheel, (short)Math.Clamp(e.Delta, -1200, 1200));
-        screen.MouseMove += (_, e) =>
+        return item;
+    }
+
+    private static Button MakeTabIconButton(string glyph, string tip, Brush hoverBg)
+    {
+        var btn = new Button
         {
-            // WPF can keep IsMouseOver true outside the image during a drag.
-            if (screen.IsMouseCaptured && IsActive)
-            {
-                bool inside = InputHitTest(e.GetPosition(this)) == screen;
-                if (pointerInside && !inside) LeaveImage();
-                else if (!pointerInside && inside) { pointerInside = true; FocusInput(); }
-            }
-            Pointer(e, DesktopAction.Move, 0);
+            Content = glyph,
+            ToolTip = tip,
+            Width = 20, Height = 20,
+            FontSize = 12,
+            Foreground = TextMuted,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Focusable = false,
+            Cursor = Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center
         };
-        moves.Tick += (_, _) =>
+        AutomationProperties.SetName(btn, tip);
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        btn.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        btn.MouseEnter += (_, _) => { btn.Background = hoverBg; btn.Foreground = Brushes.White; };
+        btn.MouseLeave += (_, _) => { btn.Background = Brushes.Transparent; btn.Foreground = TextMuted; };
+        return btn;
+    }
+
+    private static Button MakeBarButton(string text, string tip, Brush normalBg)
+    {
+        var btn = new Button
         {
-            moves.Stop();
-            if (move is { } point)
-            {
-                move = null;
-                lastMove = Environment.TickCount64;
-                Control?.Invoke(point);
-            }
+            Content = text,
+            ToolTip = tip,
+            Height = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            Margin = new Thickness(4, 0, 0, 0),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = TextPrimary,
+            Background = normalBg,
+            BorderThickness = new Thickness(0),
+            Focusable = false,
+            Cursor = Cursors.Hand
         };
-        screen.LostMouseCapture += (_, _) =>
-        {
-            if (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed ||
-                Mouse.MiddleButton == MouseButtonState.Pressed) Release();
-        };
-        screen.GotKeyboardFocus += (_, _) => RefreshModifiers();
-        screen.PreviewKeyDown += KeyboardEvent;
-        screen.PreviewKeyUp += KeyboardEvent;
-        screen.LostKeyboardFocus += (_, _) => { modifiers.Dispose(); Release(); };
-        Deactivated += (_, _) => { modifiers.Dispose(); pointerInside = false; Release(); };
-        Closed += (_, _) => { modifiers.Dispose(); moves.Stop(); screen.Source = null; };
+        AutomationProperties.SetName(btn, text);
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        btn.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        btn.MouseEnter += (_, _) => btn.Opacity = 0.85;
+        btn.MouseLeave += (_, _) => btn.Opacity = 1.0;
+        return btn;
     }
 
-    internal void EnableText()
+    // -------------------------------------------------------------------------
+    // Compatibility forwarding to ActivePane (for existing automated tests & tools)
+    // -------------------------------------------------------------------------
+    private DesktopPane Pane => activePane ?? throw new InvalidOperationException("DesktopWindow has no active pane.");
+
+    internal static BitmapSource Decode(byte[] jpeg, bool direct = false) => DesktopPane.Decode(jpeg, direct);
+
+    internal Button ResetInput => Pane.ResetInput;
+    internal InputStatus? LastInput => activePane?.LastInput;
+    internal RouteStatus? Route => activePane?.Route;
+    internal bool ViewOnly { get => activePane?.ViewOnly == true; set { if (activePane != null) activePane.ViewOnly = value; } }
+    internal bool ShortcutsReady => activePane?.ShortcutsReady == true;
+    internal bool ForwardingModifiers => activePane?.ForwardingModifiers == true;
+    internal Button SendSasButton => Pane.SendSasButton;
+    internal ServiceStage CurrentServiceStage => activePane?.CurrentServiceStage ?? ServiceStage.NormalDesktop;
+    internal Button OpenPlayer => Pane.OpenPlayer;
+    internal VideoStatus Video => activePane?.Video ?? default;
+    internal ComboBox SourcePicker => Pane.SourcePicker;
+    internal CaptureMode? ActiveMode => activePane?.ActiveMode;
+    internal bool Direct => activePane?.Direct == true;
+    internal bool Modern => activePane?.Modern == true;
+    internal bool HasFrame => activePane?.HasFrame == true;
+    internal Button Disconnect => Pane.Disconnect;
+    internal long FramesPresented => activePane?.FramesPresented ?? 0;
+    internal string ActualCodec => activePane?.ActualCodec ?? "JPEG";
+    internal bool ToolsVisible => activePane?.ToolsVisible == true;
+    internal bool Pinned => activePane?.Pinned == true;
+    internal Button Speaker => Pane.Speaker;
+    internal string SoundStatus => activePane?.SoundStatus ?? "";
+    internal bool Listening => activePane?.Listening == true;
+    internal ComboBox ScalePicker => Pane.ScalePicker;
+    internal ComboBox CodecPicker => Pane.CodecPicker;
+    internal ComboBox QualityPicker => Pane.QualityPicker;
+    internal ComboBox ResolutionPicker => Pane.ResolutionPicker;
+    internal ComboBox FpsPicker => Pane.FpsPicker;
+    internal VideoSettings Selection => Pane.Selection;
+    internal CheckBox LocalPaste => Pane.LocalPaste;
+    internal CheckBox RemoteCopy => Pane.RemoteCopy;
+    internal Button CancelPaste => Pane.CancelPaste;
+    internal string PasteMessage => activePane?.PasteMessage ?? "";
+    internal bool TreeEnabled => activePane?.TreeEnabled == true;
+    internal bool PlaceEnabled => activePane?.PlaceEnabled == true;
+    internal Button ListButton => Pane.ListButton;
+    internal Button ClearTransfers => Pane.ClearTransfers;
+    internal Dictionary<int, Button> TransferButtons => Pane.TransferButtons;
+    internal Button AllToLocal => Pane.AllToLocal;
+    internal Button AllToRemote => Pane.AllToRemote;
+    internal Button CustomOrder => Pane.CustomOrder;
+    internal IReadOnlyList<int> TransferOrder => activePane?.TransferOrder ?? [];
+    internal bool ListVisible => activePane?.ListVisible == true;
+    internal Button ContinueQueue => Pane.ContinueQueue;
+    internal bool CenterEnabled => activePane?.CenterEnabled == true;
+    internal IReadOnlyList<int> Jobs => activePane?.Jobs ?? [];
+
+    internal Action<int[]>? ChooseTransfer { get => Pane.ChooseTransfer; set => Pane.ChooseTransfer = value; }
+    internal Action<int>? RemoveTransfer { get => Pane.RemoveTransfer; set => Pane.RemoveTransfer = value; }
+    internal Action<int, string>? JobAction { get => Pane.JobAction; set => Pane.JobAction = value; }
+    internal Action<int, int>? ReorderJobs { get => Pane.ReorderJobs; set => Pane.ReorderJobs = value; }
+
+    internal event Action<DesktopInput>? Control
     {
-        if (ViewOnly || CurrentServiceStage != ServiceStage.NormalDesktop) return;
-        ime.Visibility = Visibility.Visible;
+        add => Pane.Control += value;
+        remove => Pane.Control -= value;
+    }
+    internal event Action<byte[], DesktopVideo, double, double>? VideoPresented
+    {
+        add => Pane.VideoPresented += value;
+        remove => Pane.VideoPresented -= value;
     }
 
-    private void FocusInput()
-    {
-        if (!pointerInside || PickerOpen) return;
-        screen.Focus();
-        RefreshModifiers();
-    }
-
-    private static short? ButtonId(MouseButton button) => button switch
-    {
-        MouseButton.Left => 0, MouseButton.Right => 1, MouseButton.Middle => 2, _ => null
-    };
-
-    private void Release()
-    {
-        move = null;
-        consumingV = false;
-        held.Clear();
-        if (screen.IsMouseCaptured) screen.ReleaseMouseCapture();
-        if (HasFrame) Control?.Invoke(new(DesktopAction.Release));
-    }
-
-    private void LeaveImage()
-    {
-        pointerInside = false;
-        consumingV = false;
-        modifiers?.Dispose();
-        if (screen.IsMouseCaptured)
-        {
-            // Return modifiers to the local desktop without dropping the drag.
-            foreach (var key in held.ToArray())
-                ForwardKey(new(DesktopAction.KeyUp, Value: key));
-        }
-        else if (screen.IsKeyboardFocused || held.Count != 0) Release();
-    }
-
-    private bool Eligible() => ShortcutsReady && HasFrame && IsActive && IsVisible &&
-        WindowState != WindowState.Minimized && pointerInside && screen.IsMouseOver &&
-        screen.IsKeyboardFocused && !PickerOpen && !toolbar.IsMouseOver;
-
-    private void RefreshModifiers()
-    {
-        if (modifiers == null) return;
-        if (!Eligible()) { modifiers.Dispose(); return; }
-        if (!modifiers.Start())
-        {
-            inputState.Text = "系統組合鍵未啟用，請移出畫面再移回";
-            inputState.Foreground = Brushes.Gold;
-        }
-    }
-
-    private void ForwardKey(DesktopInput input)
-    {
-        if (input is { Action: DesktopAction.KeyDown, Value: 67 } && held.Contains(67) &&
-            held.Any(k => k is 17 or 162 or 163)) return;
-        if (HandlePaste(input)) return;
-        if (input.Action == DesktopAction.KeyDown)
-        {
-            if (DesktopInput.SecureAttention(held, input.Value)) return;
-            if (!held.Add(input.Value) && DesktopInput.Modifier(input.Value)) return;
-        }
-        else if (!held.Remove(input.Value)) return;
-        Control?.Invoke(input);
-    }
-
-    private void KeyboardEvent(object sender, KeyEventArgs e)
-    {
-        if (!HasFrame) return;
-        if (sender == screen && !pointerInside) return;
-        if (sender == ime && (pointerInside || composing || e.Key is Key.ImeProcessed or Key.DeadCharProcessed)) return;
-        var key = e.Key switch
-        {
-            Key.System => e.SystemKey,
-            Key.ImeProcessed => e.ImeProcessedKey,
-            Key.DeadCharProcessed => e.DeadCharProcessedKey,
-            _ => e.Key
-        };
-        var input = new DesktopInput(e.RoutedEvent == PreviewKeyDownEvent ? DesktopAction.KeyDown : DesktopAction.KeyUp,
-            Value: (short)KeyInterop.VirtualKeyFromKey(key));
-        if (!input.Valid || (input.ExtendedKey && !ShortcutsReady)) return;
-        if (sender == screen)
-        {
-            // A modifier held since before entry belongs to the local desktop.
-            // Intercepted modifiers never enter WPF's ordinary key queue.
-            if (ForwardingModifiers && DesktopModifiers.SystemModifier(input.Value)) return;
-            e.Handled = true;
-            ForwardKey(input);
-            return;
-        }
-        // Local composition owns Shift taps. Do not also toggle the host IME.
-        if (input.Value is 16 or 160 or 161) return;
-        // Let the local text store commit printable text, including uppercase
-        // English. Forward shortcuts and navigation separately.
-        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0
-            && input.Value is 32 or >= 48 and <= 90 or >= 96 and <= 111 or >= 186 and <= 222 or 226)
-            return;
-        e.Handled = true;
-        Control?.Invoke(input);
-    }
-
-    private void Pointer(MouseEventArgs e, DesktopAction action, short value)
-    {
-        if (!HasFrame || screen.ActualWidth <= 0 || screen.ActualHeight <= 0) return;
-        var (x, y) = viewport.Map(e.GetPosition(screen));
-        var input = new DesktopInput(action, x, y, value);
-        e.Handled = true;
-        // Send the first movement immediately. Coalesce only subsequent mouse
-        // samples in a burst, never button transitions, wheel events or keys.
-        long now = Environment.TickCount64;
-        long remaining = (Direct ? 4 : 12) - (now - lastMove);
-        if (action == DesktopAction.Move && remaining > 0)
-        {
-            move = input;
-            if (!moves.IsEnabled)
-            {
-                moves.Interval = TimeSpan.FromMilliseconds(remaining);
-                moves.Start();
-            }
-            return;
-        }
-        moves.Stop();
-        move = null;
-        lastMove = now;
-        Control?.Invoke(input);
-    }
-
-    internal static BitmapSource Decode(byte[] jpeg, bool direct = false)
-    {
-        using var stream = new MemoryStream(jpeg, writable: false);
-        var image = new JpegBitmapDecoder(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
-        if (image.PixelWidth <= 0 || image.PixelWidth > (direct ? 1920 : 1440) ||
-            image.PixelHeight <= 0 || image.PixelHeight > (direct ? 1080 : 900)) throw new InvalidDataException();
-        var result = new WriteableBitmap(image);
-        result.Freeze();
-        return result;
-    }
-
-    private WriteableBitmap? videoBitmap;
-    private D3DImage? sharedImage;
-    private bool useCpu;
-    private int videoWidth;
-    private readonly TextBlock timings = new() { Foreground = Brushes.LightSteelBlue,
-        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) };
-    private int samples, targetFps, targetRate;
-    private double captureTime, encodeTime, writeTime, decodeTime, copyTime;
-    private bool hardware, hevc;
-    internal bool HevcDecodeFailed { get; set; }
-    internal string ActualCodec => hardware ? (hevc ? "H.265" : "H.264") : "JPEG";
-    internal bool RelayVideoAvailable { get; set; }
-    internal bool VideoDecodeFailed { get; set; }
-
-    private string RelayHint()
-    {
-        if (Selection.Codec == VideoCodec.Jpeg) return "已選擇 JPEG 相容模式。";
-        if (!Direct && !RelayVideoAvailable) return "雲端 H.264 需要兩端都更新至 v0.2.15 以上。";
-        if (ActiveMode is not (CaptureMode.WGC or CaptureMode.DXGI)) return "硬體編碼需要 WGC 或 DXGI 擷取。";
-        if (VideoDecodeFailed) return "本機 H.264 解碼未成功，本次連線使用 JPEG。";
-        if (Video == VideoStatus.Restored) return "影片補圖期間使用 JPEG。";
-        return "硬體編碼需要雙方硬體支援（新版支援 16:9、16:10、3:2、21:9、4:3 等常見解析度）。";
-    }
-    internal event Action<byte[], DesktopVideo, double, double>? VideoPresented;
-    private double lastDecode, lastCopy;
-
-    // D3DImage must stay locked from before the worker writes the shared
-    // texture until the dirty rect is committed. No UI work runs on the worker.
-    internal async Task<ImageSource?> DecodeVideo(DesktopVideo codec, byte[] packet, int width, int height = 0)
-    {
-        int h = height > 0 ? height : width * 9 / 16;
-        var rect = new Int32Rect(0, 0, width, h);
-        if (width >= 1280 && !useCpu && RenderCapability.Tier > 0)
-        {
-            sharedImage ??= new D3DImage();
-            if (sharedImage.IsFrontBufferAvailable)
-            {
-                sharedImage.Lock();
-                try
-                {
-                    if (!await Task.Run(() => codec.DecodeFrame(packet, true))) return null;
-                    if (codec.Surface != 0)
-                    {
-                        try
-                        {
-                            sharedImage.SetBackBuffer(D3DResourceType.IDirect3DSurface9, codec.Surface);
-                            sharedImage.AddDirtyRect(rect);
-                            return sharedImage;
-                        }
-                        catch (Exception e) when (e is ArgumentException or System.Runtime.InteropServices.COMException)
-                        {
-                            useCpu = true;
-                        }
-                    }
-                }
-                finally { sharedImage.Unlock(); }
-                // Reuse the decoded frame when the driver cannot share it.
-                var pixels = await Task.Run(() => codec.ReadRows(0, h));
-                var copy = VideoBuffer(width, h);
-                copy.WritePixels(rect, pixels, width * 4, 0);
-                return copy;
-            }
-        }
-        var bitmap = VideoBuffer(width, h);
-        bitmap.Lock();
-        try
-        {
-            var ptr = bitmap.BackBuffer;
-            int stride = bitmap.BackBufferStride;
-            if (!await Task.Run(() => codec.DecodeFrame(packet, false, ptr, stride))) return null;
-            bitmap.AddDirtyRect(rect);
-            return bitmap;
-        }
-        finally { bitmap.Unlock(); }
-    }
-
-    private WriteableBitmap VideoBuffer(int width, int height)
-    {
-        if (videoBitmap?.PixelWidth != width || videoBitmap.PixelHeight != height)
-            videoBitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
-        return videoBitmap;
-    }
-
-    private void ClearTimings()
-    {
-        samples = 0;
-        captureTime = encodeTime = writeTime = decodeTime = copyTime = 0;
-    }
-
-    internal void MeasureVideo(byte[]? data, double decode, long start)
-    {
-        bool nextHevc = data != null && DesktopVideo.IsHevc(data);
-        int width = data != null ? DesktopVideo.FrameWidth(data) : 0;
-        if (width != videoWidth || hardware != (data != null) || hevc != nextHevc) ClearTimings();
-        videoWidth = width;
-        hevc = nextHevc;
-        hardware = data != null;
-        samples++;
-        decodeTime += decode;
-        if (data == null) return;
-        lastDecode = decode;
-        lastCopy = Stopwatch.GetElapsedTime(start).TotalMilliseconds - decode;
-        copyTime += lastCopy;
-        captureTime += DesktopVideo.ReadMs(data, 8);
-        encodeTime += DesktopVideo.ReadMs(data, 10);
-        writeTime += DesktopVideo.ReadMs(data, 12);
-        targetFps = data[5];
-        targetRate = data[6];
-    }
-
-    internal void NotifyVideo(byte[] packet, DesktopVideo decoder) => VideoPresented?.Invoke(packet, decoder, lastDecode, lastCopy);
-
-    private string path = "";
-    internal void SetPath(bool direct, DesktopLan.Route route = default, bool checking = false, bool ip = false,
-        string? colo = null, bool dedicatedRelay = false, bool p2p = false)
-    {
-        Direct = direct;
-        ClearTimings();
-        timings.Text = "";
-        hardware = false;
-        string relayLabel = dedicatedRelay
-            ? (string.IsNullOrWhiteSpace(colo) ? "專屬高速中繼" : $"專屬高速中繼（{colo}）")
-            : (string.IsNullOrWhiteSpace(colo) ? "雲端中繼" : $"雲端中繼（{colo}）");
-        path = ip ? (route.Routed ? "跨子網 IP 直連" : "IP 直連")
-            : !direct ? relayLabel
-            : p2p ? "跨網 P2P 直連"
-            : route.Routed ? "跨子網直連" : "區網直連";
-        summary.Text = checking ? "連線中" : path;
-        ReportRoute(direct ? RouteStatus.Connected : RouteStatus.Checking);
-        receivedBytes = lastMove = 0;
-        sampledAt = Environment.TickCount64;
-        frames = response = 0;
-        status.Text = peer + "    ·    " + (checking ? "正在嘗試直連" : path);
-        if (direct && p2p)
-        {
-            routeState.Text = "已建立 WebRTC 加密 P2P 直連（不經雲端中繼）";
-            routeState.ToolTip = "透過 ICE/DTLS 穿透 NAT 直接連線，不消耗 Cloudflare 中繼流量。";
-        }
-        else if (direct && route.Mbps > 0)
-        {
-            routeState.Text = $"已建立加密直連 · 網卡 {route.Mbps} Mbps";
-            routeState.ToolTip = "兩端網卡較低的標稱速率，實際影像流量顯示在上方。";
-        }
-        status.ToolTip = FrameTip;
-    }
-
-    internal long FramesPresented { get; private set; }
-
-    internal void Display(ImageSource? frame, long elapsed, int bytes)
-    {
-        bool first = !HasFrame;
-        if (frame != null)
-        {
-            viewport.Display(frame);
-            frames++;
-            FramesPresented++;
-            receivedBytes += bytes;
-            if (first)
-            {
-                ResetInput.IsEnabled = true;
-                ShowTools();
-                if (IsActive) FocusInput();
-            }
-        }
-        response = (int)(response == 0 ? elapsed : .8 * response + .2 * elapsed);
-        var now = Environment.TickCount64;
-        if (first) status.Text = peer + "    ·    " + path;
-        if (now - sampledAt < 1000) return;
-        var fps = frames * 1000.0 / (now - sampledAt);
-        var capture = ActiveMode == null ? "" : $"  ·  實際 {ActiveMode}";
-        capture += Video switch
-        {
-            VideoStatus.Restored => "  ·  MPC-HC 已補圖",
-            VideoStatus.Black => "  ·  影片全黑，可試相容播放",
-            _ => ""
-        };
-        summary.Text = $"{path} · {fps:0.#} FPS · {ActualCodec}";
-        if (samples > 0)
-        {
-            timings.Text = hardware ?
-                $"{ActualCodec} 硬體加速 · {videoWidth} × {videoWidth * 9 / 16} · 目標 {targetFps} FPS / {targetRate} Mbps\n" +
-                $"平均耗時 (ms)  擷取 {captureTime/samples:0.0} · 編碼 {encodeTime/samples:0.0} · 寫出 {writeTime/samples:0.0} · 解碼 {decodeTime/samples:0.0} · 更新 {copyTime/samples:0.0}" :
-                $"JPEG · 平均解碼 {decodeTime/samples:0.0} ms\n" + RelayHint();
-            if (hardware && !hevc && videoSettings.IsEnabled && Selection.Codec is VideoCodec.Auto or VideoCodec.Hevc)
-                timings.Text += HevcDecodeFailed ? "\n本機無法解碼 H.265，已改用 H.264。" : "\n遠端未使用 H.265，目前使用 H.264。";
-            timings.ToolTip = "擷取含等待新畫面，寫出含加密和傳送佇列，更新是寫入顯示緩衝區的時間。";
-            ClearTimings();
-        }
-        double rate = receivedBytes * .008 / (now - sampledAt);
-        status.Text = $"{path}{capture}  ·  {fps:0.#} FPS  ·  畫面回應 {response} ms  ·  {rate:0.#} Mbps  ·  {peer}";
-        sampledAt = now;
-        receivedBytes = 0;
-        frames = 0;
-    }
+    internal bool HevcDecodeFailed { get => activePane?.HevcDecodeFailed == true; set { if (activePane != null) activePane.HevcDecodeFailed = value; } }
+    internal void EnableText() => Pane.EnableText();
+    internal void Display(ImageSource? frame, long elapsed, int bytes) => Pane.Display(frame, elapsed, bytes);
+    internal Button JobButton(int id) => Pane.JobButton(id);
+    internal Button RemoveButton(int id) => Pane.RemoveButton(id);
+    internal void HideTools() => activePane?.HideTools();
+    internal void EnableTransferList(bool batches = true) => Pane.EnableTransferList(batches);
+    internal void EnableCenter() => Pane.EnableCenter();
+    internal void AddTransfer(int id, string first, int count) => Pane.AddTransfer(id, first, count);
+    internal void MarkTransfer(int[] order) => Pane.MarkTransfer(order);
+    internal void RemoveTransferRow(int id) => Pane.RemoveTransferRow(id);
+    internal void ClearTransferRows() => Pane.ClearTransferRows();
+    internal void ShowQueue(bool pending, int[] order, int completed = 0) => Pane.ShowQueue(pending, order, completed);
+    internal void DisplayJob(int id, int index, string state, string command) => Pane.DisplayJob(id, index, state, command);
+    internal void JobProgress(int id, int percent) => Pane.JobProgress(id, percent);
+    internal void MoveRow(int id, int target) => Pane.MoveRow(id, target);
 }

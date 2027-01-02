@@ -201,7 +201,12 @@ public partial class MainWindow : Window
         StatusPill.ToolTip = connected
             ? (string.IsNullOrWhiteSpace(colo) ? "管理服務已連線" : $"管理服務已連線 · 邊緣節點 {colo}")
             : "管理服務 · " + text;
-        if (!connected && call is { Quick:false, Ip:null }) EndDesktop(false, outcome: LostLink);
+        if (!connected)
+        {
+            if (hostCall is { Quick: false, Ip: null } h) EndDesktop(h, false, outcome: LostLink);
+            foreach (var v in viewerCalls.Where(c => !c.Quick && c.Ip == null).ToArray())
+                EndDesktop(v, false, outcome: LostLink);
+        }
     }
 
     private void Stop()

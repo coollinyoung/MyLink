@@ -10,14 +10,14 @@ public partial class MainWindow
     // The packaged app supplies the verified-driver probe. Test windows never start a real helper.
     internal Func<bool> HasDisplayDriver { get; init; } = () => false;
     internal Func<bool, Task<IDisplayLink>> StartDisplay { get; init; } = async setup => await DisplayLink.Start(setup);
-    internal bool CanPrepareDisplay => call == null && !configuringDisplay && !busy && !StandaloneHome && target != null;
+    internal bool CanPrepareDisplay => !HasAnyCall && !configuringDisplay && !busy && !StandaloneHome && target != null;
     private bool attemptedDisplay;
     private int displayGeneration;
 
     private void ConfigureDisplay()
     {
         RefreshDisplay();
-        if (display != null || configuringDisplay || attemptedDisplay || call != null) return;
+        if (display != null || configuringDisplay || attemptedDisplay || HasAnyCall) return;
         try
         {
             if (HasDisplayDriver()) _ = EnableDisplay(false);
@@ -30,7 +30,7 @@ public partial class MainWindow
 
     private void RefreshDisplay()
     {
-        IdleOptions.IsEnabled = call is not { Viewer: false };
+        IdleOptions.IsEnabled = hostCall == null;
         RefreshSharing();
     }
 
@@ -60,7 +60,7 @@ public partial class MainWindow
         try
         {
             var link = await StartDisplay(setup);
-            if (generation != displayGeneration || call != null)
+            if (generation != displayGeneration || HasAnyCall)
             {
                 link.Dispose();
                 return;

@@ -84,7 +84,7 @@ public partial class MainWindow
     private void WatchLocal(Call current)
     {
         if (current.LocalCopies != null || !current.ListReady || !current.Viewer || current.ViewOnly ||
-            call != current || current.Window.LocalPaste.IsChecked != true) return;
+            !HasCall(current) || current.Window.LocalPaste.IsChecked != true) return;
         try
         {
             current.LocalCopies = PasteBoard.WatchCopies((sequence, paths) =>
@@ -95,7 +95,7 @@ public partial class MainWindow
 
     private async Task AddLocalPick(Call current, uint sequence, string[] paths)
     {
-        if (call != current || !current.Ready || !CanUseDesktop || !current.Window.HasFrame ||
+        if (!HasCall(current) || !current.Ready || !CanUseDesktopFor(current) || !current.Window.HasFrame ||
             current.LocalCopies == null || sequence != PasteBoard.Sequence || current.ViewOnly) return;
         var watch = current.LocalCopies;
         int generation = current.RouteEpoch;
@@ -105,12 +105,12 @@ public partial class MainWindow
         try { pick = await Task.Run(() => TransferPick.Snapshot(source)); }
         catch
         {
-            if (call == current && watch == current.LocalCopies)
+            if (HasCall(current) && watch == current.LocalCopies)
                 current.Window.PasteStatus("無法加入清單，請確認檔案仍在原處且可讀取。");
             return;
         }
-        if (call != current || watch != current.LocalCopies || !current.CenterReady && generation != current.RouteEpoch ||
-            !current.Ready || current.ViewOnly || !CanUseDesktop || !current.Window.HasFrame) return;
+        if (!HasCall(current) || watch != current.LocalCopies || !current.CenterReady && generation != current.RouteEpoch ||
+            !current.Ready || current.ViewOnly || !CanUseDesktopFor(current) || !current.Window.HasFrame) return;
         AddPick(current, pick);
         if (PasteBoard.Sequence == sequence && current.Sending == null && current.Receiving == null)
             ChoosePicks(current, [id], false);
@@ -122,11 +122,11 @@ public partial class MainWindow
         {
             var oldest = current.Picks.Values.Where(p => !current.Book.Reserved(p.Id))
                 .MinBy(item => item.Expires);
-            if (oldest == null) { current.ViewerWindow?.PasteStatus("傳檔中心已滿，請等候目前傳輸完成。"); return; }
+            if (oldest == null) { current.ViewerPane?.PasteStatus("傳檔中心已滿，請等候目前傳輸完成。"); return; }
             RemovePick(current, oldest.Id);
         }
         current.Picks.Add(pick.Id, pick);
-        current.ViewerWindow?.AddTransfer(pick.Id, pick.Name, pick.Count);
+        current.ViewerPane?.AddTransfer(pick.Id, pick.Name, pick.Count);
     }
 
     private void RemovePick(Call current, int id)
@@ -144,8 +144,8 @@ public partial class MainWindow
             pending.Watch.Dispose();
             current.Pending = null;
         }
-        current.ViewerWindow?.RemoveTransferRow(id);
-        if (current.Viewer && id < 0 && call == current && current.Ready && CanUseDesktop)
+        current.ViewerPane?.RemoveTransferRow(id);
+        if (current.Viewer && id < 0 && HasCall(current) && current.Ready && CanUseDesktopFor(current))
             QueueCleanup(current, PasteWire.Message(PasteKind.Cancel, id));
     }
 
@@ -200,7 +200,7 @@ public partial class MainWindow
     private void ChoosePicks(Call current, int[] order, bool manual)
     {
         var window = current.Window;
-        if (call != current || !current.Ready || current.ViewOnly || !CanUseDesktop || !window.HasFrame) return;
+        if (!HasCall(current) || !current.Ready || current.ViewOnly || !CanUseDesktopFor(current) || !window.HasFrame) return;
         if (current.Book.Queue != null || current.Sending != null || current.Receiving != null)
         {
             window.PasteStatus("請先完成或取消目前的傳送工作。", current.ActiveJob != null);

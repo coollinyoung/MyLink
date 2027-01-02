@@ -31,7 +31,7 @@ public partial class MainWindow
         ipCertificate = null;
         bound = [];
         listenerIssue = "";
-        if (call is { Ip:not null, Viewer:false }) EndDesktop(message: "已停止接收 IP 直連。");
+        if (hostCall is { Ip: not null }) EndDesktop(hostCall, message: "已停止接收 IP 直連。");
     }
 
     private void CloseIp()
@@ -52,7 +52,7 @@ public partial class MainWindow
                 // Do not drop a session just because Wi-Fi renegotiated its speed.
                 if (!bound.Select(n => n.Address).ToHashSet().SetEquals(addresses.Select(n => n.Address)) ||
                     listeners.Count == 0 ||
-                    (listeners.Count < addresses.Length && call?.Ip == null && !ipChecking))
+                    (listeners.Count < addresses.Length && hostCall?.Ip == null && !viewerCalls.Any(c => c.Ip != null) && !ipChecking))
                 {
                     StopIpReceiver();
                     if (addresses.Length > 0)
@@ -127,7 +127,7 @@ public partial class MainWindow
 
     private bool IpAvailable(IpReceiver receiver) => !SafetyOpen && Policy.Screen && ipEnabled && !ipFailed && !savingIp && IpSetup.Visibility != Visibility.Visible && !busy &&
         IsLoaded && IsEnabled && (OnHome || ConnectionPage) && !EditingAccess && !configuringDisplay &&
-        ipDial == null && call == null && invitation == null && !EditingDevice &&
+        ipDial == null && !HasAnyCall && invitation == null && !EditingDevice &&
         ReferenceEquals(receiver, Features.Value.Receiver);
 
     private bool IpAuthorized(Call active) => ipEnabled && (active.Viewer ||
@@ -203,9 +203,10 @@ public partial class MainWindow
     private void BeginIp(IpChannel channel, string address, bool viewer, byte[]? remember)
     {
         var peer = new Device(Guid.NewGuid(), address, "desktop", 0, true, false);
+        Call? active = null;
         try
         {
-            var active = StartDesktop(Guid.NewGuid(), peer, viewer, password: true, ip: channel);
+            active = StartDesktop(Guid.NewGuid(), peer, viewer, password: true, ip: channel);
             if (viewer)
                 active.FirstFrame = () => RememberConnection(address, true, remember, channel.Fingerprint);
             RefreshAssist();
@@ -214,14 +215,14 @@ public partial class MainWindow
         }
         catch
         {
-            if (call?.Ip == channel) EndDesktop(false);
+            if (active != null && active.Ip == channel) EndDesktop(active, false);
             throw;
         }
     }
 
     private async void DialIp(Recent? recent)
     {
-        if (!OnHome || !ipEnabled || ipDial != null || busy || MenuOpen || call != null ||
+        if (!OnHome || !ipEnabled || ipDial != null || busy || MenuOpen || hostCall != null ||
             invitation != null || EditingAccess || EditingDevice) return;
         if (!IpTarget.TryParse(AssistInput.Text, out var destination))
         {
@@ -229,6 +230,16 @@ public partial class MainWindow
             return;
         }
         var address = destination.ToString();
+        if (viewerCalls.FirstOrDefault(c => c.Ip != null && c.Peer.Name == address) is { } existing)
+        {
+            FocusCall(existing);
+            return;
+        }
+        if (viewerCalls.Count >= MaxViewerCalls)
+        {
+            IpMessage($"同時最多可開啟 {MaxViewerCalls} 個遠端分頁，請先關閉其中一個分頁。");
+            return;
+        }
         var remember = recent?.Remembered == true || RememberAccess.IsChecked == true;
         if (recent != null && (address != recent.Number || !recent.IsIp)) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -253,7 +264,7 @@ public partial class MainWindow
             IpMessage($"正在核對 {address} 的裝置與密碼…");
             await channel.Authenticate(password, history?.Pin, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
-            if (!OnHome || !ipEnabled || !IsLoaded || ipDial != timeout || call != null || invitation != null) return;
+            if (!OnHome || !ipEnabled || !IsLoaded || ipDial != timeout || !CanStartViewerCall || invitation != null) return;
             var secret = remember ? RecentConnections.Protect("IP/" + channel.Fingerprint, address, password) : null;
             BeginIp(channel, address, true, secret);
             channel = null;

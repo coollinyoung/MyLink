@@ -7,7 +7,7 @@ using System.Windows.Media.Effects;
 
 namespace MyLink;
 
-internal sealed partial class DesktopWindow
+internal sealed partial class DesktopPane
 {
     private readonly Border transfers = new()
     {

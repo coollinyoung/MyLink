@@ -87,7 +87,7 @@ public partial class MainWindow
 
     private void BindCenter(Call current, Guid ticket)
     {
-        if (current.CenterReady || !current.BatchReady || current.ViewOnly || !CanUseDesktop) return;
+        if (current.CenterReady || !current.BatchReady || current.ViewOnly || !CanUseDesktopFor(current)) return;
         var previous = LastBook(current);
         bool restore = previous != null && previous.Ticket == ticket &&
             current.Picks.Count == 0 && current.Sending == null && current.Receiving == null;

@@ -25,8 +25,8 @@ public partial class MainWindow
 
     private void ToggleSound(Call current)
     {
-        if (call != current || !current.Viewer || !current.AllowsSound || !current.SoundReady || current.SoundBlocked ||
-            !current.Ready || !CanUseDesktop || !current.Window.HasFrame) return;
+        if (!HasCall(current) || !current.Viewer || !current.AllowsSound || !current.SoundReady || current.SoundBlocked ||
+            !current.Ready || !CanUseDesktopFor(current) || !current.Window.HasFrame) return;
         if (current.Sound != null)
         {
             CloseSound(current);
@@ -53,7 +53,7 @@ public partial class MainWindow
     private void DeviceStopped(Call current, RemoteSound stream) =>
         Dispatcher.InvokeAsync(() =>
         {
-            if (call == current && current.Sound == stream) SoundFailed(current);
+            if (HasCall(current) && current.Sound == stream) SoundFailed(current);
         });
 
     private void SoundFailed(Call current)
@@ -69,7 +69,7 @@ public partial class MainWindow
 
     private void BlockSound(Call current)
     {
-        if (call != current || current.Viewer || current.Sound == null) return;
+        if (!HasCall(current) || current.Viewer || current.Sound == null) return;
         current.SoundBlocked = true;
         CloseSound(current);
         _ = SendPacket(current, [SoundReply, current.SoundId, Blocked]);
@@ -115,7 +115,7 @@ public partial class MainWindow
         {
             try
             {
-                if (call != current || current.Sound != stream || current.WaitingForDisplay ||
+                if (!HasCall(current) || current.Sound != stream || current.WaitingForDisplay ||
                     current.Protected || !CanShare(current) || current.Writes >= 8) return;
                 await SendInputPacket(current, [SoundData, current.SoundId, .. data]);
             }
@@ -147,7 +147,7 @@ public partial class MainWindow
             if (!current.SoundReady)
             {
                 current.SoundReady = true;
-                if (call == current && current.Ready && !current.SoundBlocked && CanUseDesktop && current.Window.HasFrame)
+                if (HasCall(current) && current.Ready && !current.SoundBlocked && CanUseDesktopFor(current) && current.Window.HasFrame)
                     StartSound(current);
             }
             return true;

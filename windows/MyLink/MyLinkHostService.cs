@@ -347,8 +347,8 @@ internal sealed class ServiceHostEngine : IDisposable
     private NamedPipeServerStream? uiPipe;
     private SemaphoreSlim? uiWriteLock;
     private uint uiSessionId = 0xFFFFFFFF;
-    private bool uiHasProxyCall;
-    private Guid? uiProxyCallId;
+    private readonly HashSet<Guid> uiProxyCallIds = [];
+    private bool uiHasProxyCall => uiProxyCallIds.Count > 0;
 
     private PendingAuth? pendingAuth;
     private ActiveSession? activeCall;
@@ -531,8 +531,7 @@ internal sealed class ServiceHostEngine : IDisposable
                     assistOnline = false;
                     EndPendingAuth(notify: false);
                     await EndActiveCallAsync("ID 中心連線中斷", notifyHub: false).ConfigureAwait(false);
-                    uiHasProxyCall = false;
-                    uiProxyCallId = null;
+                    lock (stateGate) uiProxyCallIds.Clear();
                     await PushStatusToUiAsync().ConfigureAwait(false);
                 }
             }
@@ -615,12 +614,14 @@ internal sealed class ServiceHostEngine : IDisposable
                     }
                     if (wasCurrent)
                     {
-                        if (uiHasProxyCall && uiProxyCallId is { } proxyId)
+                        Guid[] proxyIds;
+                        lock (stateGate)
                         {
-                            uiHasProxyCall = false;
-                            uiProxyCallId = null;
-                            _ = SendAssistAsync(new { type = "end", id = proxyId });
+                            proxyIds = [.. uiProxyCallIds];
+                            uiProxyCallIds.Clear();
                         }
+                        foreach (var proxyId in proxyIds)
+                            _ = SendAssistAsync(new { type = "end", id = proxyId });
                         if (activeCall is { Stage: ServiceStage.NormalDesktop })
                             await EndActiveCallAsync("本機 MyLink 介面已關閉", notifyHub: true).ConfigureAwait(false);
                     }
@@ -681,8 +682,11 @@ internal sealed class ServiceHostEngine : IDisposable
                 var doc = JsonDocument.Parse(payload);
                 string? type = doc.RootElement.TryGetProperty("type", out var t) ? t.GetString() : null;
                 Guid id = doc.RootElement.TryGetProperty("id", out var idEl) && idEl.TryGetGuid(out var g) ? g : Guid.Empty;
-                if (type is "request" or "access") { uiHasProxyCall = true; uiProxyCallId = id; }
-                else if (type == "end" && uiProxyCallId == id) { uiHasProxyCall = false; uiProxyCallId = null; }
+                lock (stateGate)
+                {
+                    if (type is "request" or "access" && id != Guid.Empty) uiProxyCallIds.Add(id);
+                    else if (type == "end") uiProxyCallIds.Remove(id);
+                }
                 if (assist is { Connected: true } conn)
                     await conn.Send(payload, false).ConfigureAwait(false);
                 break;
@@ -874,8 +878,7 @@ internal sealed class ServiceHostEngine : IDisposable
                 await SendAssistAsync(new { type = "end", id = msg.Id }).ConfigureAwait(false);
                 return;
             }
-            uiHasProxyCall = true;
-            uiProxyCallId = msg.Id;
+            lock (stateGate) uiProxyCallIds.Add(msg.Id);
             await ForwardEventToUiAsync(msg).ConfigureAwait(false);
             return;
         }
@@ -952,11 +955,7 @@ internal sealed class ServiceHostEngine : IDisposable
                 await EndActiveCallAsync(msg.Type == "idle" ? "閒置逾時" : "對方已結束連線", notifyHub: false).ConfigureAwait(false);
                 return;
             }
-            if (uiHasProxyCall && uiProxyCallId == msg.Id)
-            {
-                uiHasProxyCall = false;
-                uiProxyCallId = null;
-            }
+            lock (stateGate) uiProxyCallIds.Remove(msg.Id);
             await ForwardEventToUiAsync(msg).ConfigureAwait(false);
             return;
         }

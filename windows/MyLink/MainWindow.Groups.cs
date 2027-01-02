@@ -41,7 +41,7 @@ public partial class MainWindow
 
     private void RefreshOrganizer(bool reload = false)
     {
-        bool show = OnHome && invitation == null && ipDial == null && call == null && !EditingAccess;
+        bool show = OnHome && invitation == null && ipDial == null && hostCall == null && !ViewerConnecting && !EditingAccess;
         Organizer.Visibility = VisibleIf(show);
         if (!show) { RefreshSummary(); return; }
         if (reload || GroupFilter.ItemsSource == null)
@@ -254,7 +254,7 @@ public partial class MainWindow
 
     private void BeginGroup(GroupAction action, Guid? id = null, object? item = null)
     {
-        if (busy || EditingDevice || !OnHome || call != null || invitation != null || ipDial != null) return;
+        if (busy || EditingDevice || !OnHome || HasAnyCall || invitation != null || ipDial != null) return;
         groupAction = action;
         editingGroup = id;
         groupTarget = item;

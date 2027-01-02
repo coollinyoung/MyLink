@@ -26,11 +26,24 @@ export type DesktopLink = {
   account?: string
   lastRequest?: number
   route?: Route
+  routes?: Route[]
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const key = /^[A-Za-z0-9+/]{122}==$/
+const MAX_VIEWER_ROUTES = 8
 const enc = new TextEncoder()
+const dec = new TextDecoder()
 const state = (ws: WebSocket): DesktopLink => ws.deserializeAttachment()
+function routesOf(link: DesktopLink): Route[] {
+  if (link.routes) return link.routes
+  return link.route ? [link.route] : []
+}
+function saveRoutes(ws: WebSocket, link: DesktopLink, list: Route[]) {
+  delete link.route
+  if (list.length > 0) link.routes = list
+  else delete link.routes
+  ws.serializeAttachment(link)
+}
 function send(ws: WebSocket, type: string, id: string, extra = {}) {
   if (ws.readyState === WebSocket.OPEN) ws.send("desk:" + JSON.stringify({ type, id, ...extra }))
 }
@@ -49,7 +62,7 @@ function randomHex32(): string {
 export type RelayInit = (id: string, viewerToken: string, hostToken: string, expires: number) => Promise<boolean>
 
 export class DesktopRelay {
-  private fast = new Map<WebSocket, FastRoute>()
+  private fast = new Map<WebSocket, Map<string, FastRoute>>()
   constructor(private ctx: DurableObjectState, private account?: string, private initRelay?: RelayInit) {}
 
   private sockets(id: string) {
@@ -67,72 +80,101 @@ export class DesktopRelay {
       this.eligible(a) && this.eligible(b)
   }
 
-  private other(link: DesktopLink) {
-    const route = link.route!
+  private other(link: DesktopLink, route: Route) {
     return this.sockets(route.peer).find((ws) => {
       const peer = state(ws)
-      return this.compatible(link, peer) && peer.route?.id === route.id &&
-        peer.route.peer === link.id && peer.route.viewer !== route.viewer
+      return this.compatible(link, peer) && routesOf(peer).some((r) =>
+        r.id === route.id && r.peer === link.id && r.viewer !== route.viewer)
     })
   }
 
-  stop(ws: WebSocket, reason = "ended") {
-    const cached = this.fast.get(ws)
-    if (cached) {
+  private dropFast(ws: WebSocket, id?: string) {
+    if (!id) {
       this.fast.delete(ws)
-      this.fast.delete(cached.peer)
+      return
     }
+    const map = this.fast.get(ws)
+    if (!map) return
+    map.delete(id)
+    if (map.size === 0) this.fast.delete(ws)
+  }
+
+  stop(ws: WebSocket, reason = "ended", sessionId?: string) {
     const link = state(ws)
-    if (!link.route) return
-    const id = link.route.id
-    const other = this.other(link)
-    if (other) {
-      this.fast.delete(other)
-      const peer = state(other)
-      delete peer.route
-      other.serializeAttachment(peer)
-      send(other, reason, id)
+    const current = routesOf(link)
+    if (current.length === 0) {
+      if (!sessionId) this.fast.delete(ws)
+      return
     }
-    if (ws.readyState === WebSocket.OPEN) {
-      delete link.route
-      ws.serializeAttachment(link)
-      send(ws, reason, id)
+    const toStop = sessionId ? current.filter((r) => r.id === sessionId) : current
+    if (toStop.length === 0) return
+    const remaining = sessionId ? current.filter((r) => r.id !== sessionId) : []
+    for (const route of toStop) {
+      const cached = this.fast.get(ws)?.get(route.id)
+      this.dropFast(ws, route.id)
+      const other = cached?.peer ?? this.other(link, route)
+      if (other) {
+        this.dropFast(other, route.id)
+        if (other.readyState === WebSocket.OPEN) {
+          const peer = state(other)
+          saveRoutes(other, peer, routesOf(peer).filter((r) => r.id !== route.id))
+          send(other, reason, route.id)
+        }
+      }
+      if (ws.readyState === WebSocket.OPEN) send(ws, reason, route.id)
     }
+    if (ws.readyState === WebSocket.OPEN) saveRoutes(ws, link, remaining)
   }
 
   expire(ws: WebSocket, now: number) {
-    const route = state(ws).route
-    if (!route) return
-    if (route.until <= now) this.stop(ws, "expired")
-    else if (route.idleUntil !== undefined && route.idleUntil <= now) this.stop(ws, "idle")
+    const list = routesOf(state(ws))
+    for (const route of list) {
+      if (route.until <= now) this.stop(ws, "expired", route.id)
+      else if (route.idleUntil !== undefined && route.idleUntil <= now) this.stop(ws, "idle", route.id)
+    }
   }
 
   async message(ws: WebSocket, raw: string | ArrayBuffer, now = Date.now()) {
     // Hot path: forward active binary desktop frames using in-memory peer cache
-    // without JSON attachment deserialization or TextDecoder allocation.
+    // without JSON attachment deserialization. Supports both single-route and
+    // multi-tab viewer multiplexing by 36-byte session GUID prefix.
     if (typeof raw !== "string") {
-      const hit = this.fast.get(ws)
-      if (hit) {
-        if (hit.until <= now || (hit.idleUntil !== undefined && hit.idleUntil <= now))
-          return this.expire(ws, now)
-        if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.stop(ws)
-        if (!matchPrefix(raw, hit.idBytes)) return
-        if (hit.peer.readyState !== WebSocket.OPEN) return this.stop(ws)
-        hit.peer.send(raw)
-        return
+      const map = this.fast.get(ws)
+      if (map && map.size > 0) {
+        let hit: FastRoute | undefined
+        let sid: string | undefined
+        if (map.size === 1) {
+          const first = map.entries().next().value as [string, FastRoute]
+          if (matchPrefix(raw, first[1].idBytes)) {
+            sid = first[0]
+            hit = first[1]
+          }
+        } else if (raw.byteLength >= 36) {
+          sid = dec.decode(new Uint8Array(raw, 0, 36))
+          hit = map.get(sid)
+        }
+        if (hit && sid) {
+          if (hit.until <= now || (hit.idleUntil !== undefined && hit.idleUntil <= now))
+            return this.expire(ws, now)
+          if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.stop(ws, "ended", sid)
+          if (hit.peer.readyState !== WebSocket.OPEN) return this.stop(ws, "ended", sid)
+          hit.peer.send(raw)
+          return
+        }
       }
       this.expire(ws, now)
       const me = state(ws)
       if (!this.eligible(me) || me.expires <= now || ws.readyState !== WebSocket.OPEN)
         return ws.close(4001, "desktop unavailable")
-      const route = me.route
-      if (!route?.active) return
+      if (raw.byteLength < 61) return
+      const sid = dec.decode(new Uint8Array(raw, 0, 36))
+      const route = routesOf(me).find((r) => r.id === sid && r.active)
+      if (!route) return
       const maxBytes = route.viewer ? 4096 : RELAY_MAX_BYTES
-      if (raw.byteLength < 61 || raw.byteLength > maxBytes) return this.stop(ws)
-      const idBytes = enc.encode(route.id)
-      if (!matchPrefix(raw, idBytes)) return
-      const peer = this.other(me)
-      if (!peer || !state(peer).route?.active) return this.stop(ws)
+      if (raw.byteLength > maxBytes) return this.stop(ws, "ended", sid)
+      const peer = this.other(me, route)
+      if (!peer || !routesOf(state(peer)).some((r) => r.id === sid && r.active))
+        return this.stop(ws, "ended", sid)
       this.cachePair(ws, peer, route.id, route.viewer, route.until, route.idleUntil)
       peer.send(raw)
       return
@@ -150,33 +192,36 @@ export class DesktopRelay {
     }
     if (typeof msg?.id !== "string" || !uuid.test(msg.id)) return ws.close(1008, "bad id")
     const { id, peer, type } = msg
-    if (type === "end" && me.route?.id === id) return this.stop(ws)
+    const myRoutes = routesOf(me)
+    const matched = myRoutes.find((r) => r.id === id)
+    if (type === "end" && matched) return this.stop(ws, "ended", id)
     // Only the sharing device can attest to applied input or playback.
     // Neither encrypted frames, direct-route leases nor viewer requests count.
     if (type === "activity") {
-      const route = me.route
       const age = msg.ageMs
-      if (!route?.active || route.viewer || route.id !== id || !route.idleMinutes ||
+      if (!matched?.active || matched.viewer || !matched.idleMinutes ||
           !Number.isInteger(age) || age < 0 || age > 30_000) return
-      const deadline = now - age + route.idleMinutes * 60_000
-      if (deadline <= (route.idleUntil ?? 0)) return
-      const other = this.other(me)
-      if (!other) return this.stop(ws)
+      const deadline = now - age + matched.idleMinutes * 60_000
+      if (deadline <= (matched.idleUntil ?? 0)) return
+      const other = this.other(me, matched)
+      if (!other) return this.stop(ws, "ended", id)
       const peerLink = state(other)
-      if (!peerLink.route?.active) return this.stop(ws)
-      route.idleUntil = peerLink.route.idleUntil = deadline
-      ws.serializeAttachment(me)
-      other.serializeAttachment(peerLink)
-      const f1 = this.fast.get(ws)
+      const peerRoutes = routesOf(peerLink)
+      const peerRoute = peerRoutes.find((r) => r.id === id && r.active)
+      if (!peerRoute) return this.stop(ws, "ended", id)
+      matched.idleUntil = peerRoute.idleUntil = deadline
+      saveRoutes(ws, me, myRoutes)
+      saveRoutes(other, peerLink, peerRoutes)
+      const f1 = this.fast.get(ws)?.get(id)
       if (f1) f1.idleUntil = deadline
-      const f2 = this.fast.get(other)
+      const f2 = this.fast.get(other)?.get(id)
       if (f2) f2.idleUntil = deadline
       return
     }
     if (typeof msg.key !== "string" || !key.test(msg.key)) return send(ws, "unavailable", id)
     if (type === "request") {
       if (typeof peer !== "string" || !uuid.test(peer) || peer === me.id ||
-          now - (me.lastRequest ?? 0) < 3000) return send(ws, "unavailable", id)
+          now - (me.lastRequest ?? 0) < 1000) return send(ws, "unavailable", id)
       me.lastRequest = now
       ws.serializeAttachment(me)
       const source = this.sockets(me.id)
@@ -186,33 +231,39 @@ export class DesktopRelay {
         const p = state(s)
         return this.compatible(me, p) && p.expires > now
       })
-      if (!target || [...source, ...targets].some((s) => !!state(s).route))
+      const sourceRoutes = source.flatMap((s) => routesOf(state(s)))
+      const sourceBusy = sourceRoutes.some((r) => !r.viewer || r.peer === peer || r.id === id) ||
+        sourceRoutes.length >= MAX_VIEWER_ROUTES
+      const targetBusy = targets.some((s) => routesOf(state(s)).length > 0)
+      if (!target || sourceBusy || targetBusy)
         return send(ws, "unavailable", id)
       const receiver = state(target)
       const until = Math.min(now + 45000, me.expires, receiver.expires)
-      me.route = { id, peer, viewer: true, active: false, until }
-      receiver.route = { id, peer: me.id, viewer: false, active: false, until }
-      ws.serializeAttachment(me)
-      target.serializeAttachment(receiver)
+      const refreshedMe = state(ws)
+      saveRoutes(ws, refreshedMe, [...routesOf(refreshedMe), { id, peer, viewer: true, active: false, until }])
+      saveRoutes(target, receiver, [{ id, peer: me.id, viewer: false, active: false, until }])
       send(target, "offer", id, { peer: me.id, key: msg.key })
       return
     }
-    if (type !== "accept" || !me.route || me.route.id !== id || me.route.viewer || me.route.active)
+    if (type !== "accept" || !matched || matched.viewer || matched.active)
       return send(ws, "unavailable", id)
-    const target = this.other(me)
-    if (!target) return this.stop(ws)
+    const target = this.other(me, matched)
+    if (!target) return this.stop(ws, "ended", id)
     const viewer = state(target)
+    const viewerRoutes = routesOf(viewer)
+    const viewerRoute = viewerRoutes.find((r) => r.id === id && r.viewer && !r.active)
+    if (!viewerRoute) return this.stop(ws, "ended", id)
     // Older hosts cannot identify activity. Preserve their previous time limit.
     const { idleMinutes } = msg
     if (idleMinutes !== undefined &&
         (!Number.isInteger(idleMinutes) || idleMinutes < 0 || idleMinutes > 1440))
-      return this.stop(ws, "unavailable")
+      return this.stop(ws, "unavailable", id)
     const until = Math.min(me.expires, viewer.expires, idleMinutes === undefined ? now + 30 * 60_000 : Infinity)
     const limits = { active: true, until, idleMinutes, idleUntil: idleMinutes ? now + idleMinutes * 60_000 : undefined }
-    me.route = { ...me.route, ...limits }
-    viewer.route = { ...viewer.route!, ...limits }
-    ws.serializeAttachment(me)
-    target.serializeAttachment(viewer)
+    Object.assign(matched, limits)
+    Object.assign(viewerRoute, limits)
+    saveRoutes(ws, me, myRoutes)
+    saveRoutes(target, viewer, viewerRoutes)
     this.cachePair(ws, target, id, false, until, limits.idleUntil)
     let viewerToken: string | undefined
     let hostToken: string | undefined
@@ -235,8 +286,12 @@ export class DesktopRelay {
 
   private cachePair(ws: WebSocket, peer: WebSocket, id: string, wsIsViewer: boolean, until: number, idleUntil?: number) {
     const idBytes = enc.encode(id)
-    this.fast.set(ws, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, until, idleUntil })
-    this.fast.set(peer, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, until, idleUntil })
+    let m1 = this.fast.get(ws)
+    if (!m1) this.fast.set(ws, (m1 = new Map()))
+    m1.set(id, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, until, idleUntil })
+    let m2 = this.fast.get(peer)
+    if (!m2) this.fast.set(peer, (m2 = new Map()))
+    m2.set(id, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, until, idleUntil })
   }
 }
 

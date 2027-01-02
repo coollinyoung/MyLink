@@ -267,6 +267,7 @@ export class Registry extends DurableObject<Env> {
           relay: this.env.RELAY ? 1 : 0,
           relayMaxBytes: RELAY_MAX_BYTES,
           privateAssist: this.env.ASSIST ? 1 : 0,
+          multiViewer: 1,
           colo: request.headers.get("X-MyLink-Colo") ?? "",
           instance: this.env.PERSONAL_INSTANCE,
           local: false,

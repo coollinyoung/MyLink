@@ -12,17 +12,18 @@ internal sealed class DesktopModifiers : IDisposable
 {
     private delegate nint Filter(int code, nint message, nint data);
     private readonly Filter filter;
-    private readonly Window window;
+    private readonly Func<Window?> getWindow;
     private readonly Func<bool> eligible;
     private readonly Action<short, bool> forward;
     private readonly HashSet<short> down = [];
     private readonly HashSet<short> local = [];
+    private Window? activeWindow;
     private nint hook, handle;
     private int generation;
 
-    internal DesktopModifiers(Window window, Func<bool> eligible, Action<short, bool> forward)
+    internal DesktopModifiers(Func<Window?> getWindow, Func<bool> eligible, Action<short, bool> forward)
     {
-        this.window = window;
+        this.getWindow = getWindow;
         this.eligible = eligible;
         this.forward = forward;
         filter = Dispatch;
@@ -32,13 +33,17 @@ internal sealed class DesktopModifiers : IDisposable
     internal bool Start()
     {
         if (Active) return true;
+        var window = getWindow();
+        if (window == null) return false;
         handle = new WindowInteropHelper(window).Handle;
         if (handle == 0 || !eligible() || GetForegroundWindow() != handle) return false;
+        activeWindow = window;
         // A modifier already down on entry belongs to the local desktop.
         local.Clear();
         foreach (short key in new short[] { 91, 92, 162, 163, 164, 165 })
             if (GetAsyncKeyState(key) < 0) local.Add(key);
         hook = SetWindowsHookExW(13, filter, GetModuleHandleW(null), 0);
+        if (!Active) activeWindow = null;
         return Active;
     }
 
@@ -63,7 +68,8 @@ internal sealed class DesktopModifiers : IDisposable
                     {
                         // Do no transport work inside the Windows callback.
                         int epoch = generation;
-                        window.Dispatcher.InvokeAsync(() =>
+                        var targetWindow = activeWindow;
+                        targetWindow?.Dispatcher.InvokeAsync(() =>
                         {
                             if (Active && generation == epoch && eligible() && GetForegroundWindow() == handle)
                                 forward(key, up);
@@ -83,6 +89,8 @@ internal sealed class DesktopModifiers : IDisposable
         generation++;
         if (hook != 0) UnhookWindowsHookEx(hook);
         hook = 0;
+        handle = 0;
+        activeWindow = null;
         down.Clear();
         local.Clear();
     }

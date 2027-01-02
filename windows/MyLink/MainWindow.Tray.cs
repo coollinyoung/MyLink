@@ -25,7 +25,7 @@ public partial class MainWindow
     private void TrayButtonClick(object sender, RoutedEventArgs e) => HideToTray();
     private void MinimizeSharingClick(object sender, RoutedEventArgs e)
     {
-        if (call is { Viewer: false } && HostControlsAvailable) HideToTray();
+        if (hostCall != null && HostControlsAvailable) HideToTray();
     }
 
     internal void HideToTray()
@@ -39,17 +39,17 @@ public partial class MainWindow
 
     private void StopSharing()
     {
-        if (call is { Viewer: false }) EndDesktop();
+        if (hostCall != null) EndDesktop(hostCall);
     }
 
     private void StopSharingSound()
     {
-        if (call is { Viewer: false } current) BlockSound(current);
+        if (hostCall is { } current) BlockSound(current);
     }
 
     private void RefreshSharing()
     {
-        if (call is not { Viewer: false } current)
+        if (hostCall is not { } current)
         {
             if (SharingPanel.Visibility != Visibility.Visible) return;
             SharingPanel.Visibility = StopSound.Visibility = Visibility.Collapsed;
@@ -111,7 +111,7 @@ public partial class MainWindow
             };
         }
         TrayStopControl!.Available = sharing;
-        TrayStopControl.Text = call?.ViewOnly == true ? "停止分享" : "停止控制";
+        TrayStopControl.Text = hostCall?.ViewOnly == true ? "停止分享" : "停止控制";
         TrayStopSound!.Available = sharing && StopSound.Visibility == Visibility.Visible;
         var text = sharing ? "MyLink · " + SharingLabel.Text : "MyLink Personal";
         tray.Text = text.Length <= 127 ? text : text[..125] + "…";

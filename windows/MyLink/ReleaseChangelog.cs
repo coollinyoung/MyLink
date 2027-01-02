@@ -6,12 +6,19 @@ internal static class ReleaseChangelog
 {
     internal static readonly ReleaseEntry[] Entries =
     [
+        new("v0.2.64", "多台同時遠端分頁視窗、自由抽離獨立視窗與一鍵合併（RustDesk 風格）",
+        [
+            "解除「一台主控端同時只能連入一台電腦」限制：現在可從 A 電腦同時遠端連線 B、C、D… 最多 8 台電腦，並整合在同一個深海藍分頁式遠端桌面視窗中，管理模式、ID 連線與 IP 直連皆可混用。",
+            "分頁列即時顯示每台電腦名稱、狀態燈、連線路徑標籤（區網／P2P／TPE／IP／登入前）與聲音圖示，支援點選切換、中鍵關閉、Ctrl+Tab 循環切換與「＋ 主控台」快速叫出主視窗開啟新連線。",
+            "支援自由抽離與合併：點選分頁上的「↗」可將該台遠端畫面獨立成新視窗（方便雙螢幕並排操作），點選獨立視窗右上角「↙ 合併分頁」即可無縫併回主分頁視窗，全程不斷線。",
+            "同步升級個人雲 Worker（Registry + AssistHub）與系統服務代理以支援多路連出（被控端維持 1 對 1 安全限制）。更新至 v0.2.64 後，請於「Cloudflare 部署精靈」點選一次「檢查既有服務更新 → 確認更新」（免重配對）即可於管理模式與亞太專屬 ID 模式完整啟用。"
+        ], Current: true),
         new("v0.2.63", "跨網際網路 WebRTC P2P NAT 穿透直連（方案 D-1）",
         [
             "新增跨網際網路 WebRTC P2P 直連通道（標準 ICE/STUN 打洞 + DTLS + SCTP DataChannel + MyLink 雙層端對端加密）：當兩台電腦位於不同網路且未安裝 Tailscale 時，雲端中繼先秒開畫面，背景同步自動嘗試 NAT 穿透直連。",
             "穿透成功後無縫切換至「跨網 P2P 直連」，完全繞過雲端中繼、免耗 Worker 流量並自動解鎖高碼率（60 FPS）；若網路環境無法穿透或中途斷線，自動無縫退回亞太專屬高速中繼，不中斷遠端視窗。",
             "無需重新部署 Cloudflare Worker，且完全相容既有區網直連、Tailscale 虛擬私網直連、登入前系統服務與舊版用戶端。"
-        ], Current: true),
+        ]),
         new("v0.2.62", "修正 Program Files 安裝目錄下部署精靈 Wrangler 本機演練權限錯誤",
         [
             "修正安裝於 C:\\Program Files\\MyLink（唯讀系統目錄）時，一般使用者執行「Cloudflare 部署精靈」點擊「確認部署」因 Wrangler 嘗試寫入 .wrangler/tmp 與快取而出現「Wrangler 無法完成本機演練」的問題；改為自動暫存於使用者可寫目錄（%LOCALAPPDATA%\\MyLink\\Personal\\work）。",

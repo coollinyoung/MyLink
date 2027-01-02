@@ -33,7 +33,7 @@ public partial class MainWindow
     private void MenuTab(object sender, RoutedEventArgs e)
     {
         if (savingIp || generatingCode || IpSetup.IsVisible) return;
-        if (sender == TrustTab && call != null) return;
+        if (sender == TrustTab && HasAnyCall) return;
         foreach (var (button, page, title) in new (Button, FrameworkElement, string)[] {
             (FeaturesTab, FeatureScroll, "功能開關"),
             (TrustTab, SecurityTabPage, "安全設定"),
@@ -99,7 +99,7 @@ public partial class MainWindow
 
     private void ApplyPolicy(HostPolicy next)
     {
-        if (!MenuOpen || call != null || invitation != null || ipDial != null || generatingCode) { LoadPolicy(); return; }
+        if (!MenuOpen || HasAnyCall || invitation != null || ipDial != null || generatingCode) { LoadPolicy(); return; }
         try
         {
             Security.Save(next);
@@ -143,7 +143,7 @@ public partial class MainWindow
 
     private void RemovePassword(object sender, RoutedEventArgs e)
     {
-        if (!SafetyOpen || call != null || SavedDevices.SelectedItem is not RecentConnections.Entry entry) return;
+        if (!SafetyOpen || HasAnyCall || SavedDevices.SelectedItem is not RecentConnections.Entry entry) return;
         try
         {
             QuickIdentity.Recents.Forget(entry.Number);
@@ -163,7 +163,7 @@ public partial class MainWindow
 
     private void ConfirmClear(object sender, RoutedEventArgs e)
     {
-        if (!SafetyOpen || call != null || pendingClear == null) return;
+        if (!SafetyOpen || HasAnyCall || pendingClear == null) return;
         try
         {
             if (pendingClear == EraseLog)

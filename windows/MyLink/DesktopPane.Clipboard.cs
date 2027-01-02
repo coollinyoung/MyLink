@@ -5,7 +5,7 @@ using System.Windows.Threading;
 
 namespace MyLink;
 
-internal sealed partial class DesktopWindow
+internal sealed partial class DesktopPane
 {
     internal Func<uint>? ClipboardVersion;
     internal Func<bool>? CopyRequested;
@@ -61,7 +61,6 @@ internal sealed partial class DesktopWindow
             dismissPaste.Stop();
             pasteNotice.Visibility = Visibility.Collapsed;
         };
-        Closed += (_, _) => dismissPaste.Stop();
     }
 
     internal void EnablePaste()
@@ -106,7 +105,7 @@ internal sealed partial class DesktopWindow
         CancelPaste.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
         pasteNotice.IsHitTestVisible = sending;
         pasteNotice.Visibility = Visibility.Visible;
-        if (!sending && IsVisible) dismissPaste.Start();
+        if (!sending && HostWindow?.IsVisible == true) dismissPaste.Start();
     }
 
     internal void UseRemoteClipboard(uint version) => remoteCopy = version;

@@ -14,7 +14,9 @@ const code = /^[1-9][0-9]{8}$/
 const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const publicKey = /^[a-zA-Z0-9+/]{122}==$/
 const idle = 30 * 60_000
+const MAX_VIEWER_ROUTES = 8
 const enc = new TextEncoder()
+const dec = new TextDecoder()
 type FastAssistRoute = {
   peer: WebSocket
   idBytes: Uint8Array
@@ -45,9 +47,20 @@ type Link = {
   lastOffer?: number
   asking?: string
   route?: Route
+  routes?: Route[]
   draining?: { id: string; until: number }
 }
 const state = (ws: WebSocket): Link => ws.deserializeAttachment()
+function routesOf(link: Link): Route[] {
+  if (link.routes) return link.routes
+  return link.route ? [link.route] : []
+}
+function saveRoutes(ws: WebSocket, link: Link, list: Route[]) {
+  delete link.route
+  if (list.length > 0) link.routes = list
+  else delete link.routes
+  ws.serializeAttachment(link)
+}
 function send(ws: WebSocket, data: object) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data))
 }
@@ -89,7 +102,7 @@ export default {
 
 export class AssistHub extends DurableObject<Env> {
   private sql = this.ctx.storage.sql
-  private fast = new Map<WebSocket, FastAssistRoute>()
+  private fast = new Map<WebSocket, Map<string, FastAssistRoute>>()
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.sql.exec("CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE)")
@@ -138,50 +151,67 @@ export class AssistHub extends DurableObject<Env> {
   private find(number: string) {
     return this.ctx.getWebSockets(number).find((w) => w.readyState === WebSocket.OPEN)
   }
-  private peer(me: Link) {
-    if (!me.route) return
-    const ws = this.find(me.route.peer)
+  private peer(me: Link, route: Route) {
+    const ws = this.find(route.peer)
     if (!ws) return
-    const r = state(ws).route
-    if (
-      r &&
-      r.peer === me.number &&
-      r.ticket === me.route.ticket &&
-      r.id === me.route.id &&
-      r.viewer !== me.route.viewer &&
-      r.auth === me.route.auth &&
-      r.active === me.route.active
+    const match = routesOf(state(ws)).find(
+      (r) =>
+        r.peer === me.number &&
+        r.ticket === route.ticket &&
+        r.id === route.id &&
+        r.viewer !== route.viewer &&
+        r.auth === route.auth &&
+        r.active === route.active,
     )
-      return ws
+    return match ? ws : undefined
   }
-  private end(ws: WebSocket, type = "ended") {
-    const cached = this.fast.get(ws)
-    if (cached) {
+  private dropFast(ws: WebSocket, id?: string) {
+    if (!id) {
       this.fast.delete(ws)
-      this.fast.delete(cached.peer)
+      return
     }
+    const map = this.fast.get(ws)
+    if (!map) return
+    map.delete(id)
+    if (map.size === 0) this.fast.delete(ws)
+  }
+  private end(ws: WebSocket, type = "ended", sessionId?: string) {
     const me = state(ws)
-    if (!me?.route) return
-    const { id, active } = me.route
-    const peer = this.peer(me)
-    // The other socket may still have encrypted frames in flight. Remember
-    // only the revoked ID, never its peer or ticket, across hibernation.
-    if (active) me.draining = { id, until: Date.now() + 10000 }
-    delete me.route
-    ws.serializeAttachment(me)
-    if (peer) {
-      this.fast.delete(peer)
-      const other = state(peer)
-      if (active) other.draining = me.draining
-      delete other.route
-      peer.serializeAttachment(other)
-      send(peer, { type, id })
+    if (!me) {
+      if (!sessionId) this.fast.delete(ws)
+      return
     }
-    send(ws, { type, id })
+    const current = routesOf(me)
+    if (current.length === 0) {
+      if (!sessionId) this.fast.delete(ws)
+      return
+    }
+    const toStop = sessionId ? current.filter((r) => r.id === sessionId) : current
+    if (toStop.length === 0) return
+    const remaining = sessionId ? current.filter((r) => r.id !== sessionId) : []
+    for (const route of toStop) {
+      const cached = this.fast.get(ws)?.get(route.id)
+      this.dropFast(ws, route.id)
+      const peer = cached?.peer ?? this.peer(me, route)
+      if (route.active) me.draining = { id: route.id, until: Date.now() + 10000 }
+      if (peer) {
+        this.dropFast(peer, route.id)
+        if (peer.readyState === WebSocket.OPEN) {
+          const other = state(peer)
+          if (route.active) other.draining = me.draining
+          saveRoutes(peer, other, routesOf(other).filter((r) => r.id !== route.id))
+          send(peer, { type, id: route.id })
+        }
+      }
+      send(ws, { type, id: route.id })
+    }
+    if (ws.readyState === WebSocket.OPEN) saveRoutes(ws, me, remaining)
   }
   private expire(ws: WebSocket) {
-    const route = state(ws).route
-    if (route && Date.now() >= route.expires) this.end(ws, route.active ? "idle" : "expired")
+    const now = Date.now()
+    for (const route of routesOf(state(ws))) {
+      if (now >= route.expires) this.end(ws, route.active ? "idle" : "expired", route.id)
+    }
   }
   private invalid(ws: WebSocket) {
     this.end(ws)
@@ -189,37 +219,54 @@ export class AssistHub extends DurableObject<Env> {
   }
   private cachePair(ws: WebSocket, peer: WebSocket, id: string, wsIsViewer: boolean, expires: number) {
     const idBytes = enc.encode(id)
-    this.fast.set(ws, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, expires })
-    this.fast.set(peer, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, expires })
+    let m1 = this.fast.get(ws)
+    if (!m1) this.fast.set(ws, (m1 = new Map()))
+    m1.set(id, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, expires })
+    let m2 = this.fast.get(peer)
+    if (!m2) this.fast.set(peer, (m2 = new Map()))
+    m2.set(id, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, expires })
   }
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (ws.readyState !== WebSocket.OPEN) return
     if (typeof raw !== "string") {
-      const hit = this.fast.get(ws)
-      if (hit) {
-        if (Date.now() >= hit.expires) return this.expire(ws)
-        if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.invalid(ws)
-        if (!matchPrefix(raw, hit.idBytes)) return this.invalid(ws)
-        if (hit.peer.readyState !== WebSocket.OPEN) return this.end(ws)
-        hit.peer.send(raw)
-        return
+      const map = this.fast.get(ws)
+      if (map && map.size > 0) {
+        let hit: FastAssistRoute | undefined
+        let sid: string | undefined
+        if (map.size === 1) {
+          const first = map.entries().next().value as [string, FastAssistRoute]
+          if (matchPrefix(raw, first[1].idBytes)) {
+            sid = first[0]
+            hit = first[1]
+          }
+        } else if (raw.byteLength >= 36) {
+          sid = dec.decode(new Uint8Array(raw, 0, 36))
+          hit = map.get(sid)
+        }
+        if (hit && sid) {
+          if (Date.now() >= hit.expires) return this.expire(ws)
+          if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.invalid(ws)
+          if (hit.peer.readyState !== WebSocket.OPEN) return this.end(ws, "ended", sid)
+          hit.peer.send(raw)
+          return
+        }
       }
       this.expire(ws)
       const me = state(ws)
-      const r = me.route
       if (raw.byteLength < 61 || raw.byteLength > RELAY_MAX_BYTES) return this.invalid(ws)
-      const session = new TextDecoder().decode(raw.slice(0, 36))
+      const session = dec.decode(new Uint8Array(raw, 0, 36))
       if (me.draining?.id === session && Date.now() < me.draining.until) return
-      if (!r?.active || session !== r.id || (r.viewer && raw.byteLength > 4096)) return this.invalid(ws)
-      const peer = this.peer(me)
-      if (!peer) return this.end(ws)
+      const r = routesOf(me).find((x) => x.id === session && x.active)
+      if (!r || (r.viewer && raw.byteLength > 4096)) return this.invalid(ws)
+      const peer = this.peer(me, r)
+      if (!peer) return this.end(ws, "ended", session)
       this.cachePair(ws, peer, r.id, r.viewer, r.expires)
       peer.send(raw)
       return
     }
     this.expire(ws)
     const me = state(ws)
-    const r = me.route
+    const myRoutes = routesOf(me)
     if (raw.length > 1024) return this.invalid(ws)
     let data
     try {
@@ -229,18 +276,18 @@ export class AssistHub extends DurableObject<Env> {
     }
     if (!data || typeof data.id !== "string" || !guid.test(data.id)) return this.invalid(ws)
     const { id, type, peer, key } = data
+    const r = myRoutes.find((x) => x.id === id)
     if (type === "end") {
       if (me.asking === id) {
         delete me.asking
         ws.serializeAttachment(me)
       }
-      if (r?.id === id) this.end(ws)
+      if (r) this.end(ws, "ended", id)
       return
     }
     if (type === "activity") {
       if (
         !r ||
-        r.id !== id ||
         r.viewer ||
         !r.active ||
         !Number.isInteger(data.ageMs) ||
@@ -248,17 +295,20 @@ export class AssistHub extends DurableObject<Env> {
         data.ageMs > 30000
       )
         return
-      const other = this.peer(me)
-      if (!other) return this.end(ws)
+      const other = this.peer(me, r)
+      if (!other) return this.end(ws, "ended", id)
       const link = state(other)
+      const otherRoutes = routesOf(link)
+      const otherRoute = otherRoutes.find((x) => x.id === id)
+      if (!otherRoute) return this.end(ws, "ended", id)
       const next = Date.now() - data.ageMs + idle
       if (next > r.expires) {
-        link.route!.expires = r.expires = next
-        other.serializeAttachment(link)
-        ws.serializeAttachment(me)
-        const f1 = this.fast.get(ws)
+        otherRoute.expires = r.expires = next
+        saveRoutes(other, link, otherRoutes)
+        saveRoutes(ws, me, myRoutes)
+        const f1 = this.fast.get(ws)?.get(id)
         if (f1) f1.expires = next
-        const f2 = this.fast.get(other)
+        const f2 = this.fast.get(other)?.get(id)
         if (f2) f2.expires = next
       }
       return
@@ -267,7 +317,7 @@ export class AssistHub extends DurableObject<Env> {
     // evidence or public value is retained in durable storage or attachments.
     const evidence = (s: unknown) => typeof s === "string" && /^[A-Za-z0-9+/]{43}=$/.test(s)
     if (type === "challenge" || type === "proof") {
-      if (!r || r.id !== id || r.active) return
+      if (!r || r.active) return
       const challenge = type === "challenge"
       if (
         typeof data.exchange !== "string" ||
@@ -277,12 +327,15 @@ export class AssistHub extends DurableObject<Env> {
           : !r.viewer || r.auth !== "challenged" || !evidence(data.proof))
       )
         return this.invalid(ws)
-      const other = this.peer(me)
-      if (!other) return this.end(ws)
+      const other = this.peer(me, r)
+      if (!other) return this.end(ws, "ended", id)
       const link = state(other)
-      link.route!.auth = r.auth = challenge ? "challenged" : "answered"
-      ws.serializeAttachment(me)
-      other.serializeAttachment(link)
+      const otherRoutes = routesOf(link)
+      const otherRoute = otherRoutes.find((x) => x.id === id)
+      if (!otherRoute) return this.end(ws, "ended", id)
+      otherRoute.auth = r.auth = challenge ? "challenged" : "answered"
+      saveRoutes(ws, me, myRoutes)
+      saveRoutes(other, link, otherRoutes)
       send(
         other,
         challenge
@@ -295,7 +348,14 @@ export class AssistHub extends DurableObject<Env> {
     if (type === "request" || type === "access") {
       const password = type === "access"
       const refuse = () => send(ws, { type: "unavailable", id })
-      if (r || me.asking || typeof peer !== "string" || !code.test(peer) || peer === me.number)
+      if (
+        myRoutes.some((x) => !x.viewer || x.peer === peer || x.id === id) ||
+        myRoutes.length >= MAX_VIEWER_ROUTES ||
+        me.asking ||
+        typeof peer !== "string" ||
+        !code.test(peer) ||
+        peer === me.number
+      )
         return refuse()
       me.asking = id
       ws.serializeAttachment(me)
@@ -309,8 +369,9 @@ export class AssistHub extends DurableObject<Env> {
       // A cancel or reconnect may have run during rate limiting. Re-read both
       // endpoints before reserving either one.
       if (ws.readyState !== WebSocket.OPEN || state(ws).asking !== id) return
-      delete me.asking
-      ws.serializeAttachment(me)
+      const refreshedMe = state(ws)
+      delete refreshedMe.asking
+      ws.serializeAttachment(refreshedMe)
       if (!allowed) return refuse()
       const other = this.find(peer)
       if (!other) return refuse()
@@ -318,13 +379,16 @@ export class AssistHub extends DurableObject<Env> {
       const dest = state(other)
       const now = Date.now()
       const last = this.ctx.getWebSocketAutoResponseTimestamp(other)?.getTime() ?? dest.connected
+      const sourceRoutes = routesOf(refreshedMe)
       if (
         dest.asking ||
-        dest.route ||
-        (password && (!me.access || !dest.access)) ||
+        routesOf(dest).length > 0 ||
+        sourceRoutes.some((x) => !x.viewer || x.peer === peer || x.id === id) ||
+        sourceRoutes.length >= MAX_VIEWER_ROUTES ||
+        (password && (!refreshedMe.access || !dest.access)) ||
         now - last > 135000 ||
         now - (dest.lastOffer ?? 0) < 3500 ||
-        [me, dest].some((link) => link.draining && link.draining.id === id && link.draining.until > now)
+        [refreshedMe, dest].some((link) => link.draining && link.draining.id === id && link.draining.until > now)
       )
         return refuse()
       const base = {
@@ -334,18 +398,14 @@ export class AssistHub extends DurableObject<Env> {
         expires: now + 45000,
         auth: password ? ("offered" as const) : undefined,
       }
-      const source = state(ws)
-      source.route = { ...base, viewer: true, peer }
-      dest.route = { ...base, viewer: false, peer: me.number }
+      saveRoutes(ws, refreshedMe, [...sourceRoutes, { ...base, viewer: true, peer }])
       dest.lastOffer = now
-      ws.serializeAttachment(source)
-      other.serializeAttachment(dest)
-      send(other, { type: password ? "accessOffer" : "offer", id, peer: me.number, key, ticket: base.ticket })
+      saveRoutes(other, dest, [{ ...base, viewer: false, peer: refreshedMe.number }])
+      send(other, { type: password ? "accessOffer" : "offer", id, peer: refreshedMe.number, key, ticket: base.ticket })
       return
     }
     if (
       !r ||
-      r.id !== id ||
       r.viewer ||
       r.active ||
       r.ticket !== data.ticket ||
@@ -354,15 +414,18 @@ export class AssistHub extends DurableObject<Env> {
         : type !== "accept" || typeof data.control !== "boolean")
     )
       return this.invalid(ws)
-    const other = this.peer(me)
-    if (!other) return this.end(ws)
+    const other = this.peer(me, r)
+    if (!other) return this.end(ws, "ended", id)
     const link = state(other)
+    const otherRoutes = routesOf(link)
+    const otherRoute = otherRoutes.find((x) => x.id === id)
+    if (!otherRoute) return this.end(ws, "ended", id)
     const ready = r.auth ? "accessReady" : "ready"
-    if (r.auth) link.route!.auth = r.auth = "granted"
-    r.active = link.route!.active = true
-    r.expires = link.route!.expires = Date.now() + idle
-    ws.serializeAttachment(me)
-    other.serializeAttachment(link)
+    if (r.auth) otherRoute.auth = r.auth = "granted"
+    r.active = otherRoute.active = true
+    r.expires = otherRoute.expires = Date.now() + idle
+    saveRoutes(ws, me, myRoutes)
+    saveRoutes(other, link, otherRoutes)
     this.cachePair(ws, other, id, false, r.expires)
     send(ws, { type: ready, id, peer: r.peer, control: data.control })
     send(other, {

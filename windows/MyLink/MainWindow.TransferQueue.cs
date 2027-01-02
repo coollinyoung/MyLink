@@ -92,15 +92,15 @@ public partial class MainWindow
 
     private async Task PumpQueue(Call c, TransferQueue queue)
     {
-        if (c.RunningQueue || call != c || queue.Waiting || c.Book.Queue != queue) return;
+        if (c.RunningQueue || !HasCall(c) || queue.Waiting || c.Book.Queue != queue) return;
         c.RunningQueue = true;
         string? last = null;
         try
         {
-            while (call == c && c.Book.Queue == queue && !queue.Waiting &&
+            while (HasCall(c) && c.Book.Queue == queue && !queue.Waiting &&
                    queue.Jobs.FirstOrDefault(j => j.State == JobState.Ready) is { } job)
             {
-                if (!CanUseDesktop || !c.Ready || !c.Window.HasFrame || c.ViewOnly ||
+                if (!CanUseDesktopFor(c) || !c.Ready || !c.Window.HasFrame || c.ViewOnly ||
                     (queue.Remote ? !CanReceiveCopy(c) : c.Window.LocalPaste.IsChecked != true))
                 { queue.Waiting = true; break; }
                 if (queue.Jobs[0] != job)
@@ -116,7 +116,7 @@ public partial class MainWindow
                 c.Window.PasteStatus("正在準備傳送" + Position(c) + "…", true);
                 if (queue.Remote) job.Result = await ReceiveJob(c, queue, job);
                 else await SendPaste(c, choices: [job.Pick], job: job);
-                if (call != c || c.Book.Queue != queue) return;
+                if (!HasCall(c) || c.Book.Queue != queue) return;
                 c.ActiveJob = null;
                 bool saved = job.Result is PasteKind.Saved or PasteKind.Renamed;
                 if (saved)
@@ -162,10 +162,10 @@ public partial class MainWindow
                     last = job.Result == PasteKind.NoSpace ? "目的地空間不足，請釋出空間後重試。" :
                         "傳送失敗，請確認原檔與目的地後按「重試」。";
                 }
-                if (call != c || c.Book.Queue != queue) return;
+                if (!HasCall(c) || c.Book.Queue != queue) return;
                 RefreshJobs(c);
             }
-            if (call != c || c.Book.Queue != queue) return;
+            if (!HasCall(c) || c.Book.Queue != queue) return;
             if (queue.Jobs.Count == 0) c.Book.Queue = null;
             RefreshJobs(c);
             if (queue.Jobs.Count != 0 && queue.Completed > 0)
@@ -176,7 +176,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (call == c && c.Book.Queue == queue)
+            if (HasCall(c) && c.Book.Queue == queue)
             {
                 StopAttempt(c, true);
                 if (c.ActiveJob != null) c.ActiveJob.State = JobState.Failed;
@@ -188,7 +188,7 @@ public partial class MainWindow
         {
             c.RunningQueue = false;
             c.ActiveJob = null;
-            if (call == c && c.Book.Queue is { } next && next != queue) _ = PumpQueue(c, next);
+            if (HasCall(c) && c.Book.Queue is { } next && next != queue) _ = PumpQueue(c, next);
         }
     }
 
@@ -221,7 +221,7 @@ public partial class MainWindow
         c.Cleaning = true;
         try
         {
-            while (call == c && c.Ready && CanUseDesktop && c.Cleanup.TryDequeue(out var next))
+            while (HasCall(c) && c.Ready && CanUseDesktopFor(c) && c.Cleanup.TryDequeue(out var next))
                 await SendInputPacket(c, next);
         }
         finally { c.Cleaning = false; }
@@ -246,13 +246,13 @@ public partial class MainWindow
             sender.Stop.Cancel();
             if (!c.Viewer) c.Sending = null;
         }
-        if (tellPeer && id != 0 && call == c)
+        if (tellPeer && id != 0 && HasCall(c))
             _ = SendInputPacket(c, PasteWire.Message(keep ? PasteKind.Interrupted : PasteKind.Cancel, id));
     }
 
     private void ChangeJob(Call c, int id, string action)
     {
-        if (call != c || c.Book.Queue is not { } queue) return;
+        if (!HasCall(c) || c.Book.Queue is not { } queue) return;
         if (id == 0)
         {
             if (action == "清空") { CancelQueue(c); return; }

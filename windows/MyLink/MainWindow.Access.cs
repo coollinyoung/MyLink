@@ -68,7 +68,7 @@ public partial class MainWindow
 
     private void EditAccessClick(object sender, RoutedEventArgs e)
     {
-        if (!CanAssist || QuickIdentity.Paused || call != null || invitation != null || busy || InTray || EditingDevice || ipDial != null) return;
+        if (!CanAssist || QuickIdentity.Paused || HasAnyCall || invitation != null || busy || InTray || EditingDevice || ipDial != null) return;
         ClearAccessFields();
         Notice();
         AssistInfo.Text = "";
@@ -88,7 +88,7 @@ public partial class MainWindow
 
     private async void SaveAccessClick(object sender, RoutedEventArgs e)
     {
-        if (!EditingAccess || !CanAssist || QuickIdentity.Paused || call != null || invitation != null ||
+        if (!EditingAccess || !CanAssist || QuickIdentity.Paused || HasAnyCall || invitation != null ||
             busy || InTray || !AccessSetup.IsVisible || QuickIdentity.Number is not { } number) return;
         var password = NewAccessPassword.Password;
         if (!AssistPassword.Valid(password))
@@ -109,7 +109,7 @@ public partial class MainWindow
         {
             var verifier = await Task.Run(() => AssistPassword.Create(number, password));
             if (!EditingAccess || !CanAssist || link != assist || QuickIdentity.Paused || InTray ||
-                invitation != null || call != null) throw new ClientError("本次設定沒有儲存，請重新確認。");
+                invitation != null || HasAnyCall) throw new ClientError("本次設定沒有儲存，請重新確認。");
             QuickIdentity.SetAccess(verifier);
             SyncServiceConfig();
             ClearAccessFields();
@@ -124,7 +124,7 @@ public partial class MainWindow
         if (!OnHome || !idEnabled || QuickIdentity.Credential == null || busy) return;
         ClearCode();
         if (invitation is {Viewer:false, Password:true}) CancelInvitation("已取消密碼連線。");
-        if (call is {Quick:true, Viewer:false, PasswordAccess:true}) EndDesktop();
+        if (hostCall is { Quick: true, PasswordAccess: true }) EndDesktop(hostCall);
         try
         {
             QuickIdentity.SetAccess(null);
@@ -143,7 +143,7 @@ public partial class MainWindow
 
     private bool AccessAllowed(Invitation req) =>
         req == invitation && CanAssist && !busy && !EditingAccess && !configuringDisplay &&
-        call == null && !QuickIdentity.Paused && !QuickIdentity.Locked && !QuickIdentity.Blocked(req.Peer) &&
+        !HasAnyCall && !QuickIdentity.Paused && !QuickIdentity.Locked && !QuickIdentity.Blocked(req.Peer) &&
         req.Credential != null && Policy.AcceptId(req.Peer) && (req.Once ?
             req.Approved == true || CodeValid && ReferenceEquals(oneTime, req.Credential) :
             ReferenceEquals(QuickIdentity.Credential, req.Credential)) &&

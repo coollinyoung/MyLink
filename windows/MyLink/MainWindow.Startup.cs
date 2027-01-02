@@ -45,7 +45,7 @@ public partial class MainWindow
         var state = LaunchSettings.Status();
         AutoStart.IsChecked = state == Registration.Enabled;
         StartInTray.IsChecked = LaunchSettings.Minimize;
-        bool free = call == null && !savingIp && IpSetup.Visibility != Visibility.Visible;
+        bool free = !HasAnyCall && !savingIp && IpSetup.Visibility != Visibility.Visible;
         shortcutAvailable = state is Registration.Enabled or Registration.None;
         AutoStart.IsEnabled = free && shortcutAvailable;
         StartInTray.IsEnabled = free;
@@ -53,7 +53,7 @@ public partial class MainWindow
         {
             Registration.Conflict => "啟動資料夾有其他同名捷徑，未變更該檔案。",
             Registration.Unavailable => "無法存取 Windows 啟動資料夾或捷徑。",
-            _ when call != null => "請先結束遠端連線，再變更啟動設定。",
+            _ when HasAnyCall => "請先結束遠端連線，再變更啟動設定。",
             _ => ""
         });
         LaunchNotice.Visibility = VisibleIf(LaunchNotice.Text.Length > 0);
@@ -61,7 +61,7 @@ public partial class MainWindow
 
     private void ChangeLaunchSetting(object sender, RoutedEventArgs e)
     {
-        if (FeatureMenu.Visibility != Visibility.Visible || call != null || savingIp ||
+        if (FeatureMenu.Visibility != Visibility.Visible || HasAnyCall || savingIp ||
             IpSetup.Visibility == Visibility.Visible) { LoadLaunchSettings(); return; }
         try
         {

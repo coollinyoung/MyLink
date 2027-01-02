@@ -27,7 +27,7 @@ public partial class MainWindow
         });
         bridge.AssistBinaryReceived += packet => Dispatcher.InvokeAsync(() =>
         {
-            if (ServiceBridgeConnected && call is { Quick: true, Ready: true, ServiceBridge: false } active && CanAssist)
+            if (ServiceBridgeConnected && CanAssist && FindCallFromPacket(packet, quick: true) is { Ready: true } active)
                 ReceiveRelay(active, active.Cipher.Open(packet));
         });
         bridge.Start();
@@ -47,15 +47,17 @@ public partial class MainWindow
         if (connected)
         {
             // Service owns the single AssistHub WebSocket; stop any local duplicate socket.
-            if (assistLoop != null && (call == null || call.ServiceBridge))
+            if (assistLoop != null && (!HasAnyCall || hostCall?.ServiceBridge == true))
                 StopAssistService(keepServiceCall: true);
             try { QuickIdentity.Load(); } catch { }
         }
         else
         {
             serviceLiveStatus = null;
-            if (call is { ServiceBridge: true })
-                EndDesktop(notify: false, message: "系統服務連線已中斷，遠端桌面已結束。", outcome: LostLink);
+            if (hostCall is { ServiceBridge: true } bridgeHost)
+                EndDesktop(bridgeHost, notify: false, message: "系統服務連線已中斷，遠端桌面已結束。", outcome: LostLink);
+            foreach (var v in viewerCalls.Where(c => c.Quick).ToArray())
+                EndDesktop(v, notify: false, message: "系統服務連線已中斷，遠端桌面已結束。", outcome: LostLink);
             if (idEnabled && assistLoop == null)
                 StartAssistService();
         }
@@ -103,35 +105,36 @@ public partial class MainWindow
 
     private void OnServiceCallBegan(BridgeCallBegin begin)
     {
-        if (call is { ServiceBridge: true } existing && existing.Id == begin.Id)
+        if (hostCall is { ServiceBridge: true } existing && existing.Id == begin.Id)
         {
             _ = serviceBridge?.SendCallReadyAsync();
             return;
         }
-        if (call != null) EndDesktop(notify: false);
+        if (HasAnyCall) EndDesktop(notify: false);
         if (!Policy.Screen)
         {
             _ = serviceBridge?.SendCallEndAsync(begin.Id, Denied);
             return;
         }
         var peer = new Device(Guid.NewGuid(), AssistIdentity.Format(begin.Peer), "desktop", 0, true, false);
+        Call? started = null;
         try
         {
-            var current = StartDesktop(begin.Id, peer, viewer: false,
+            started = StartDesktop(begin.Id, peer, viewer: false,
                 assistCipher: new DesktopCipher(AssistConnection.Protocol, begin.Id, false),
                 viewOnly: begin.ViewOnly || !Policy.Input,
                 password: begin.PasswordAccess,
                 serviceBridge: true);
-            current.Modern = begin.FromPreLogin;
-            current.Pipeline = begin.FromPreLogin;
+            started.Modern = begin.FromPreLogin;
+            started.Pipeline = begin.FromPreLogin;
             RefreshSharing();
-            ReadyDesktop(current, 30);
+            ReadyDesktop(started, 30);
             AssistInfo.Text = $"{peer.Name}  ·  服務模式無人值守連線中。";
             _ = serviceBridge?.SendCallReadyAsync();
         }
         catch
         {
-            EndDesktop(notify: false);
+            if (started != null) EndDesktop(started, notify: false);
             // If handing off from an active pre-login ConsoleAgent, do NOT terminate the session;
             // let the service keep ConsoleAgent streaming and retry handoff once the desktop settles.
             if (!begin.FromPreLogin)
@@ -141,17 +144,17 @@ public partial class MainWindow
 
     private void OnServiceCallPacket(byte[] packet)
     {
-        if (call is { ServiceBridge: true, Ready: true } current)
+        if (hostCall is { ServiceBridge: true, Ready: true } current)
         {
             try { ReceiveRelay(current, packet); }
-            catch { EndDesktop(message: "無法處理遠端指令，已停止連線。"); }
+            catch { EndDesktop(current, message: "無法處理遠端指令，已停止連線。"); }
         }
     }
 
     private void OnServiceCallEnded(BridgeCallEnd ended)
     {
-        if (call is { ServiceBridge: true } current && current.Id == ended.Id)
-            EndDesktop(notify: false, message: ended.Reason, outcome: NormalEnd);
+        if (hostCall is { ServiceBridge: true } current && current.Id == ended.Id)
+            EndDesktop(current, notify: false, message: ended.Reason, outcome: NormalEnd);
     }
 
     internal void SyncServiceConfig(bool clearCredential = false, bool syncCenter = false)

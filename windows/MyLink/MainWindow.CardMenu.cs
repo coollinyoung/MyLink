@@ -53,11 +53,11 @@ public partial class MainWindow
             {
                 Add("閒置斷線設定", () =>
                 {
-                    if (!Rows.Items.Contains(card) || call is { Viewer: false }) return;
+                    if (!Rows.Items.Contains(card) || hostCall != null) return;
                     ShowIdleSetting();
                     IdleOptions.Visibility = Visibility.Visible;
                     IdleOptions.BringIntoView();
-                }, call is not { Viewer: false });
+                }, hostCall == null);
                 if (display == null || display.Failed)
                     Add("準備顯示器驅動", PrepareDisplay, CanPrepareDisplay);
             }

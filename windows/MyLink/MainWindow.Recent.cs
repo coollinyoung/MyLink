@@ -5,7 +5,7 @@ namespace MyLink;
 
 public partial class MainWindow
 {
-    private bool CanOpenRecent => !busy && !configuringDisplay && !InTray && call == null &&
+    private bool CanOpenRecent => !busy && !configuringDisplay && !InTray && hostCall == null && !ViewerConnecting &&
         invitation == null && !EditingAccess && !EditingDevice && !MenuOpen && ipDial == null && OnHome;
 
     private void JumpToRecent(object sender, RoutedEventArgs e) =>
@@ -14,7 +14,7 @@ public partial class MainWindow
     private void RefreshRecent()
     {
         RecentSection.Visibility = Visibility.Collapsed;
-        if (!OnHome || invitation != null || call != null || ipDial != null || EditingAccess)
+        if (!OnHome || invitation != null || hostCall != null || ViewerConnecting || ipDial != null || EditingAccess)
         {
             Organizer.Visibility = Visibility.Collapsed;
             return;
@@ -81,7 +81,7 @@ public partial class MainWindow
 
     private void EditRecent(Recent item, bool remove)
     {
-        if (!RecentRows.Items.Contains(item) || call != null || invitation != null) return;
+        if (!RecentRows.Items.Contains(item) || HasAnyCall || invitation != null) return;
         CloseAlias();
         try
         {

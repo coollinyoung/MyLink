@@ -123,6 +123,7 @@ for (const file of [
   "setup/cloudflare.mjs",
   "setup/isolated.env",
   "setup/readonly-work.marker",
+  "setup/multi-viewer.marker",
   "public/mark.svg",
   "worker/index.ts",
   "worker/desktop.ts",

@@ -51,13 +51,15 @@ public partial class MainWindow
     private bool OnHome => StandaloneHome || DevicesPage.Visibility == Visibility.Visible;
     private bool CanAssist => idEnabled && (ServiceBridgeConnected ? ServiceAssistOnline : (online && assist?.Connected == true));
     private bool SupportsAssistAccess => ServiceBridgeConnected ? ServiceAssistOnline : assist?.SupportsAccess == true;
-    private bool OtherSession => invitation != null || ipDial != null || call is { Quick:true } or { Ip:not null };
+    private bool OtherSession => invitation != null || ipDial != null ||
+        hostCall is { Quick: true } or { Ip: not null } ||
+        viewerCalls.Any(c => c.Quick || c.Ip != null);
     private bool EditingDevice => pairing != null || RenameForm.Visibility == Visibility.Visible ||
         NicknameForm.Visibility == Visibility.Visible || GroupEditor.Visibility == Visibility.Visible;
 
     private void ToggleAssist(object sender, RoutedEventArgs e)
     {
-        if (call != null || invitation != null || ipDial != null || EditingAccess || busy || configuringDisplay) return;
+        if (HasAnyCall || invitation != null || ipDial != null || EditingAccess || busy || configuringDisplay) return;
         if (StandaloneHome)
         {
             CancelRestore();
@@ -85,7 +87,7 @@ public partial class MainWindow
 
     private void EnterAssist()
     {
-        if ((!idEnabled && !ipEnabled) || call != null || invitation != null || ipDial != null ||
+        if ((!idEnabled && !ipEnabled) || HasAnyCall || invitation != null || ipDial != null ||
             busy || EditingAccess || EditingDevice) return;
         StandaloneHome = DevicesPage.Visibility != Visibility.Visible;
         AssistInput.Clear();
@@ -120,7 +122,9 @@ public partial class MainWindow
     {
         if (oneTime != null) ClearCode();
         if (assistLoop == null) return;
-        if (call?.Quick == true && !(keepServiceCall && call.ServiceBridge)) EndDesktop(false);
+        if (hostCall is { Quick: true } h && !(keepServiceCall && h.ServiceBridge)) EndDesktop(h, false);
+        foreach (var v in viewerCalls.Where(c => c.Quick && !(keepServiceCall && c.ServiceBridge)).ToArray())
+            EndDesktop(v, false);
         online = false;
         ClearInvitation();
         offerClock.Tick -= CheckOffer;
@@ -141,7 +145,7 @@ public partial class MainWindow
             SyncServiceConfig(syncCenter: explicitChange || target != null);
             return;
         }
-        if (!idEnabled || assistLoop == null || activeAssistUri == desired || call != null || invitation != null)
+        if (!idEnabled || assistLoop == null || activeAssistUri == desired || HasAnyCall || invitation != null)
             return;
         StopAssistService();
         StartAssistService();
@@ -171,7 +175,7 @@ public partial class MainWindow
                         AssistInfo.Text = UsingPrivateAssist
                             ? "已切換至個人雲專屬亞太 ID 中心並取得新裝置 ID；如需無人值守請重新設定密碼。"
                             : "已切回預設 ID 中心並取得裝置 ID；如需無人值守請重新設定密碼。";
-                    else if (!IpInput && ipDial == null && call?.Ip == null) AssistInfo.Text = "";
+                    else if (!IpInput && ipDial == null && hostCall?.Ip == null && !viewerCalls.Any(c => c.Ip != null)) AssistInfo.Text = "";
                     if (target != null && service != null && synced && QuickIdentity.Number != null)
                         _ = service.ReportDeviceNumber(target, QuickIdentity.Number);
                     RefreshAssist();
@@ -179,19 +183,19 @@ public partial class MainWindow
                 }, msg => {
                     if (link == assist && !ct.IsCancellationRequested) AssistMessage(msg);
                 }, packet => {
-                    if (link == assist && call is { Quick:true, Ready:true } active && CanAssist)
+                    if (link == assist && CanAssist && FindCallFromPacket(packet, quick: true) is { Ready: true } active)
                         ReceiveRelay(active, active.Cipher.Open(packet));
                 });
             }
             catch (Exception ex) when (ex is CryptographicException or UnauthorizedAccessException or InvalidDataException
                 or System.Text.Json.JsonException)
             {
-                if (!ct.IsCancellationRequested && !IpInput && ipDial == null && call?.Ip == null)
+                if (!ct.IsCancellationRequested && !IpInput && ipDial == null && hostCall?.Ip == null && !viewerCalls.Any(c => c.Ip != null))
                     AssistInfo.Text = "無法核對裝置 ID 或連線資料。請使用原 Windows 帳戶並確認設定可讀寫。";
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                if (!ct.IsCancellationRequested && !IpInput && ipDial == null && call?.Ip == null)
+                if (!ct.IsCancellationRequested && !IpInput && ipDial == null && hostCall?.Ip == null && !viewerCalls.Any(c => c.Ip != null))
                     AssistInfo.Text = "ID 中心連線中斷，正在重新連線。原有協助已停止，須重新驗證或取得同意。";
             }
             finally
@@ -200,7 +204,8 @@ public partial class MainWindow
                 if (assist == link)
                 {
                     online = false;
-                    if (call?.Quick == true) EndDesktop(false, outcome: LostLink);
+                    if (hostCall is { Quick: true } h) EndDesktop(h, false, outcome: LostLink);
+                    foreach (var v in viewerCalls.Where(c => c.Quick).ToArray()) EndDesktop(v, false, outcome: LostLink);
                     if (invitation is { } dropped) LogInvitation(dropped, LostLink);
                     ClearInvitation();
                     assist = null;
@@ -216,24 +221,25 @@ public partial class MainWindow
 
     private void RefreshAssist()
     {
-        bool free = invitation == null && call == null && ipDial == null && !EditingAccess;
+        bool allFree = invitation == null && !HasAnyCall && ipDial == null && !EditingAccess;
+        bool canDial = invitation == null && hostCall == null && ipDial == null && !EditingAccess && !ViewerConnecting;
         RefreshButtons();
-        AssistSwitch.IsEnabled = PersonalMode.IsEnabled = free;
+        AssistSwitch.IsEnabled = PersonalMode.IsEnabled = allFree;
         AccountActions.IsEnabled = invitation == null && ipDial == null && !EditingAccess;
-        PairButton.IsEnabled = free;
+        PairButton.IsEnabled = allFree;
         RefreshRecent();
         if (!OnHome) return;
-        RefreshAccess(free);
+        RefreshAccess(allFree);
         RefreshPolicyHint();
         MyAssistId.Text = QuickIdentity.Number is { } id ? AssistIdentity.Format(id) : "--- --- ---";
         CopyAssistId.IsEnabled = QuickIdentity.Number != null;
         AcceptAssist.IsChecked = !QuickIdentity.Paused;
-        AcceptAssist.IsEnabled = idEnabled && QuickIdentity.Number != null && free;
-        AssistDial.Visibility = VisibleIf(free);
+        AcceptAssist.IsEnabled = idEnabled && QuickIdentity.Number != null && allFree;
+        AssistDial.Visibility = VisibleIf(canDial);
         AssistOffer.Visibility = VisibleIf(invitation is { Viewer:false, Approved:null, Password:false });
-        AssistCancel.Visibility = VisibleIf(ipDial != null || call is { Ip:not null, Viewer:true } || invitation is { Viewer:true } or { Approved:not null } or { Password:true } || call is { Quick:true, Viewer:true });
-        AssistCancel.Content = call != null ? "結束協助" : "取消請求";
-        ClearBlocks.Visibility = VisibleIf(idEnabled && free && QuickIdentity.BlockCount != 0);
+        AssistCancel.Visibility = VisibleIf(ipDial != null || invitation is { Viewer:true } or { Approved:not null } or { Password:true } || ViewerConnecting);
+        AssistCancel.Content = ViewerConnecting ? "結束協助" : "取消請求";
+        ClearBlocks.Visibility = VisibleIf(idEnabled && allFree && QuickIdentity.BlockCount != 0);
         ClearBlocks.Content = $"解除全部封鎖（{QuickIdentity.BlockCount}）";
     }
 
@@ -312,13 +318,24 @@ public partial class MainWindow
 
     private void DialNumber(RecentConnections.Entry? recent)
     {
-        if (!CanAssist || call != null || invitation != null || busy || EditingAccess || ipDial != null) return;
+        if (!CanAssist || hostCall != null || invitation != null || busy || EditingAccess || ipDial != null) return;
         Notice();
         var number = recent?.Number ?? AssistInput.Text.Replace(" ","").Replace("-","");
         if (!AssistIdentity.Valid(number) || number == QuickIdentity.Number || QuickIdentity.Blocked(number))
         {
             AssistInfo.Text = number == QuickIdentity.Number ? "請輸入另一台電腦的 ID。" :
                 QuickIdentity.Blocked(number) ? "你已封鎖這個 ID。" : "請輸入 9 位數字，例如 382 615 947。";
+            return;
+        }
+        var formatted = AssistIdentity.Format(number);
+        if (viewerCalls.FirstOrDefault(c => c.Quick && c.Peer.Name == formatted) is { } existing)
+        {
+            FocusCall(existing);
+            return;
+        }
+        if (viewerCalls.Count >= MaxViewerCalls)
+        {
+            AssistInfo.Text = $"同時最多可開啟 {MaxViewerCalls} 個遠端分頁，請先關閉其中一個分頁。";
             return;
         }
         bool password = recent?.Password ?? (UseAccess.IsChecked == true);
@@ -426,7 +443,8 @@ public partial class MainWindow
     private void CancelAssist(object sender, RoutedEventArgs e)
     {
         if (ipDial != null) { var pending = ipDial; ipDial = null; pending.Cancel(); }
-        else if (call is {Quick:true} or {Ip:not null}) EndDesktop();
+        else if (viewerCalls.LastOrDefault(c => !c.Pane.HasFrame) is { } connecting) EndDesktop(connecting);
+        else if (hostCall is { Quick: true } or { Ip: not null }) EndDesktop(hostCall);
         else CancelInvitation("已取消請求。");
     }
 
@@ -445,7 +463,7 @@ public partial class MainWindow
     private void AllowRequest(object sender, RoutedEventArgs e)
     {
         if (invitation is not { Viewer:false,Approved:null,Password:false } req || !CanAssist || QuickIdentity.Paused ||
-            call != null || busy || configuringDisplay || InTray || !AssistOffer.IsVisible ||
+            HasAnyCall || busy || configuringDisplay || InTray || !AssistOffer.IsVisible ||
             !Policy.AcceptId(req.Peer) || (sender == ControlAssist && !Policy.Input) ||
             (sender != ControlAssist && sender != ViewAssist) ||
             Environment.TickCount64 - req.Created is < 1000 or >= 45000) return;
@@ -465,7 +483,7 @@ public partial class MainWindow
         if (msg.Id == Guid.Empty) throw new InvalidDataException();
         if (msg.Type is "offer" or "accessOffer")
         {
-            if (!OnHome || EditingDevice || busy || MenuOpen || ipDial != null || EditingAccess || configuringDisplay || invitation != null || call != null || !CanAssist || !IsEnabled ||
+            if (!OnHome || EditingDevice || busy || MenuOpen || ipDial != null || EditingAccess || configuringDisplay || invitation != null || HasAnyCall || !CanAssist || !IsEnabled ||
                 QuickIdentity.Paused || !AssistIdentity.Valid(msg.Peer) || msg.Peer == QuickIdentity.Number ||
                 QuickIdentity.Blocked(msg.Peer!) || msg.Key == null || msg.Ticket == null)
             {
@@ -507,8 +525,8 @@ public partial class MainWindow
                 });
                 ClearInvitation();
             }
-            else if (call is {Quick:true} active && active.Id == msg.Id)
-                EndDesktop(false, outcome: msg.Type is "idle" or "expired" ? IdleEnd : NormalEnd);
+            else if (FindCall(msg.Id) is { Quick: true } active)
+                EndDesktop(active, false, outcome: msg.Type is "idle" or "expired" ? IdleEnd : NormalEnd);
             else return;
             if (msg.Type == "ended" && failed is { FromSaved:true, ViewerAuth:not null })
             {
@@ -527,7 +545,8 @@ public partial class MainWindow
             return;
         }
         if (msg.Type is not ("ready" or "accessReady") || invitation is not { } req || msg.Id != req.Id) return;
-        if (call != null || msg.Peer != req.Peer || req.Cipher == null || msg.Control == null ||
+        bool allowedSlot = req.Viewer ? CanStartViewerCall : !HasAnyCall;
+        if (!allowedSlot || msg.Peer != req.Peer || req.Cipher == null || msg.Control == null ||
             !CanAssist || req.Password != (msg.Type == "accessReady") ||
             (req.Password && (msg.Control != true || (!req.Viewer && !AccessAllowed(req)))) ||
             (!req.Viewer && req.Approved != msg.Control) || Environment.TickCount64 - req.Created >= 45000)
@@ -545,20 +564,21 @@ public partial class MainWindow
         req.Cipher = null;
         ClearInvitation();
         var peer = new Device(Guid.NewGuid(),AssistIdentity.Format(req.Peer),"desktop",0,true,false);
+        Call? started = null;
         try
         {
-            var current = StartDesktop(req.Id,peer,req.Viewer,cipher,!msg.Control.Value,req.Password,once:req.Once);
+            started = StartDesktop(req.Id,peer,req.Viewer,cipher,!msg.Control.Value,req.Password,once:req.Once);
             if (req.Viewer)
             {
                 var number = req.Peer;
                 var secret = req.Remember;
-                current.FirstFrame = () => RememberConnection(number, current.PasswordAccess && !current.Once, secret);
+                started.FirstFrame = () => RememberConnection(number, started.PasswordAccess && !started.Once, secret);
             }
             RefreshAssist();
             AssistInfo.Text = req.Once ? $"{peer.Name}  ·  一次性密碼連線中。" : req.Password ? $"{peer.Name}  ·  無人值守連線中。" :
-                $"{peer.Name}  ·  {(current.ViewOnly ? "僅觀看" : "遠端控制")}  ·  本次同意僅適用這次連線。";
-            ReadyDesktop(current,30);
+                $"{peer.Name}  ·  {(started.ViewOnly ? "僅觀看" : "遠端控制")}  ·  本次同意僅適用這次連線。";
+            ReadyDesktop(started,30);
         }
-        catch { cipher.Dispose(); EndDesktop(); throw; }
+        catch { cipher.Dispose(); if (started != null) EndDesktop(started); throw; }
     }
 }

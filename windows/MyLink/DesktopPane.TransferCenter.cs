@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace MyLink;
 
-internal sealed partial class DesktopWindow
+internal sealed partial class DesktopPane
 {
     private bool center, waiting;
     private int[] jobs = [];

@@ -10,7 +10,7 @@ using System.Windows.Threading;
 
 namespace MyLink;
 
-internal sealed partial class DesktopWindow
+internal sealed partial class DesktopPane
 {
     private static readonly Brush Blue = new SolidColorBrush(Color.FromRgb(35, 91, 216));
     private static readonly Brush Navy = new SolidColorBrush(Color.FromRgb(21, 42, 75));
@@ -23,7 +23,8 @@ internal sealed partial class DesktopWindow
         CornerRadius = new CornerRadius(0, 0, 10, 10), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly Border drawer = new() { Background = Navy, Padding = new Thickness(12, 9, 12, 9),
         CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
-    private bool pinned, fullscreen;
+    private Button? fullButton;
+    private bool pinned;
     private double offset;
     internal bool ToolsVisible => tools.Visibility == Visibility.Visible;
     internal bool Pinned => pinned;
@@ -45,10 +46,10 @@ internal sealed partial class DesktopWindow
             Data = Geometry.Parse(data), IsHitTestVisible = false };
         var border = new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(System.Windows.Controls.Control.BackgroundProperty));
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         border.AppendChild(content);
         b.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
         b.MouseEnter += (_, _) => b.Opacity = .8;
@@ -74,6 +75,7 @@ internal sealed partial class DesktopWindow
         Speaker.ToolTip = available ? label + "\n" + state : state;
         AutomationProperties.SetName(Speaker, label);
         soundState.Text = state;
+        TabMetadataChanged?.Invoke();
     }
 
     internal ComboBox ScalePicker { get; } = new();
@@ -133,6 +135,14 @@ internal sealed partial class DesktopWindow
         return row;
     }
 
+    internal void SyncFullscreenButton()
+    {
+        if (fullButton == null) return;
+        bool fs = HostWindow?.IsFullscreen == true;
+        fullButton.ToolTip = fs ? "離開全螢幕" : "全螢幕";
+        fullButton.Background = fs ? Navy : Blue;
+    }
+
     private void BuildViewerBar(Grid root, Grid typing)
     {
         const string cross = "M5 5 L17 17 M17 5 L5 17";
@@ -144,7 +154,7 @@ internal sealed partial class DesktopWindow
         dots.SetValue(TextBlock.TextProperty, "⠿");
         dots.SetValue(TextBlock.ForegroundProperty, Brushes.SlateGray);
         dots.SetValue(TextBlock.FontSizeProperty, 15d);
-        dots.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        dots.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         grip.Template = new ControlTemplate(typeof(Thumb)) { VisualTree = dots };
         row.Children.Add(grip);
         var pin = IconButton("釘選工具列", "M6 3 H16 M8 3 V10 L5 14 H17 L14 10 V3 M11 14 V20");
@@ -157,7 +167,7 @@ internal sealed partial class DesktopWindow
         };
         row.Children.Add(pin);
         var quality = new Button { Content = summary, Background = Brushes.White, BorderThickness = new Thickness(0),
-            Padding = new Thickness(7,0,7,0), Cursor = Cursors.Hand, ToolTip = "連線品質與鍵鼠狀態", Focusable = false };
+            Padding = new Thickness(7, 0, 7, 0), Cursor = Cursors.Hand, ToolTip = "連線品質與鍵鼠狀態", Focusable = false };
         var details = new StackPanel();
         details.Children.Add(status);
         var dimensions = new TextBlock { Foreground = Brushes.White, Margin = new Thickness(0, 4, 0, 0) };
@@ -197,7 +207,7 @@ internal sealed partial class DesktopWindow
         var keyboard = IconButton("鍵盤與滑鼠", "M1 5 H21 V17 H1 Z M5 9 h.3 M9 9 h.3 M13 9 h.3 M17 9 h.3 M7 13 H15");
         var input = new StackPanel { Orientation = Orientation.Horizontal };
         var local = new Button { Content = "本機選字", Background = Blue, Foreground = Brushes.White,
-            BorderThickness = new Thickness(0), Padding = new Thickness(12,6,12,6), Margin = new Thickness(0,0,8,0) };
+            BorderThickness = new Thickness(0), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
         input.Children.Add(local);
         input.Children.Add(ResetInput);
         var keyboardPanel = new StackPanel();
@@ -219,24 +229,17 @@ internal sealed partial class DesktopWindow
         row.Children.Add(IconButton("遠端聲音", "M0 0 L1 1", existing: Speaker));
         ToolTipService.SetShowOnDisabled(Speaker, true);
         ShowSound(false, false, "遠端聲音需兩端皆為 v0.2.14 以上");
-        var full = IconButton("全螢幕", "M3 9 V3 H9 M13 3 H19 V9 M19 13 V19 H13 M9 19 H3 V13");
-        var previous = WindowState.Normal;
-        full.Click += (_, _) =>
+        fullButton = IconButton("全螢幕", "M3 9 V3 H9 M13 3 H19 V9 M19 13 V19 H13 M9 19 H3 V13");
+        fullButton.Click += (_, _) =>
         {
-            if (!fullscreen) previous = WindowState;
-            fullscreen = !fullscreen;
-            WindowState = WindowState.Normal;
-            WindowStyle = fullscreen ? WindowStyle.None : WindowStyle.SingleBorderWindow;
-            ResizeMode = fullscreen ? ResizeMode.NoResize : ResizeMode.CanResize;
-            WindowState = fullscreen ? WindowState.Maximized : previous;
-            full.ToolTip = fullscreen ? "離開全螢幕" : "全螢幕";
-            full.Background = fullscreen ? Navy : Blue;
+            HostWindow?.ToggleFullscreen();
+            SyncFullscreenButton();
         };
-        row.Children.Add(full);
+        row.Children.Add(fullButton);
         row.Children.Add(SendSasButton);
         row.Children.Add(IconButton("中斷連線", cross, Brushes.Firebrick, Disconnect));
         var tab = new Border { Width = 54, Height = 12, Background = Brushes.White,
-            CornerRadius = new CornerRadius(0,0,6,6), Cursor = Cursors.Hand, ToolTip = "顯示工具列",
+            CornerRadius = new CornerRadius(0, 0, 6, 6), Cursor = Cursors.Hand, ToolTip = "顯示工具列",
             Child = new Border { Background = Blue, Width = 26, Height = 3, CornerRadius = new CornerRadius(2) } };
         toolbar.Children.Add(tools);
         toolbar.Children.Add(drawer);
@@ -254,7 +257,6 @@ internal sealed partial class DesktopWindow
             if (!toolbar.IsMouseOver && !PickerOpen && !pinned && !grip.IsDragging)
                 HideTools();
         };
-        Closed += (_, _) => hide.Stop();
         void Position()
         {
             double limit = Math.Max(0, (root.ActualWidth - Math.Max(tools.ActualWidth, drawer.ActualWidth)) / 2 - 5);

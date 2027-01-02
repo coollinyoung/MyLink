@@ -19,8 +19,9 @@ public partial class MainWindow
         public Guid Id => id;
         public Device Peer => peer;
         public bool Viewer => viewer;
-        public DesktopWindow? ViewerWindow { get; } = viewer ? new(peer.Name) : null;
-        public DesktopWindow Window => ViewerWindow ?? throw new InvalidOperationException("Viewer window required");
+        public DesktopPane? ViewerPane { get; } = viewer ? new(peer.Name) : null;
+        public DesktopPane Pane => ViewerPane ?? throw new InvalidOperationException("Viewer pane required");
+        public DesktopPane Window => Pane;
         public LocalVideoWindow? Player;
         public bool Quick { get; } = assistCipher != null;
         public bool ServiceBridge { get; init; }
@@ -120,14 +121,45 @@ public partial class MainWindow
         public long NextFrame;
     }
 
-    private Call? call;
-    internal DesktopWindow? RemoteWindow => call?.ViewerWindow;
-    internal LocalVideoWindow? HostPlayer => call?.Player;
-    internal int PendingFrames => call?.Requested.Count ?? 0;
+    private const int MaxViewerCalls = 8;
+    private Call? hostCall;
+    private readonly List<Call> viewerCalls = [];
+    private readonly List<DesktopWindow> viewerWindows = [];
+    private DesktopWindow? lastFocusedWindow;
+    private bool desktopEventsHooked;
+
+    private bool HasAnyCall => hostCall != null || viewerCalls.Count > 0;
+    private bool HasCall(Call current) => ReferenceEquals(hostCall, current) || viewerCalls.Contains(current);
+    private bool CanStartViewerCall => hostCall == null && viewerCalls.Count < MaxViewerCalls;
+    private bool ViewerConnecting => viewerCalls.Any(c => !c.Pane.HasFrame);
+    private Call? FindCall(Guid id) => hostCall?.Id == id ? hostCall : viewerCalls.FirstOrDefault(c => c.Id == id);
+    private Call? FindCallByPane(DesktopPane pane) => viewerCalls.FirstOrDefault(c => ReferenceEquals(c.ViewerPane, pane));
+    private Call? ActiveViewerCall => (RemoteWindow?.ActivePane is { } p ? FindCallByPane(p) : null) ?? viewerCalls.LastOrDefault();
+
+    private Call? FindCallFromPacket(byte[] packet, bool quick)
+    {
+        if (packet.Length < 36) return null;
+        if (!Guid.TryParse(Encoding.ASCII.GetString(packet, 0, 36), out var id)) return null;
+        var active = FindCall(id);
+        if (active == null || active.Ip != null || active.Quick != quick || active.ServiceBridge) return null;
+        return active;
+    }
+
+    internal DesktopWindow? RemoteWindow =>
+        (lastFocusedWindow != null && viewerWindows.Contains(lastFocusedWindow) ? lastFocusedWindow : null) ??
+        viewerWindows.FirstOrDefault();
+    internal IReadOnlyList<DesktopWindow> RemoteWindows => viewerWindows;
+    internal LocalVideoWindow? HostPlayer => hostCall?.Player;
+    internal int PendingFrames => (hostCall ?? ActiveViewerCall)?.Requested.Count ?? 0;
     internal Func<IDesktopSurface> CreateSurface { get; init; } = () => new WindowsSurface();
     internal Func<LanAddress[]> LocalNetworks { get; init; } = LanAddress.Local;
     internal string[]? P2pIceServers { get; init; }
-    internal void DropLocalRoute() { call?.Route?.Dispose(); call?.Lan?.Dispose(); call?.P2p?.Dispose(); call?.Ip?.Dispose(); }
+    internal void DropLocalRoute()
+    {
+        void Drop(Call? c) { c?.Route?.Dispose(); c?.Lan?.Dispose(); c?.P2p?.Dispose(); c?.Ip?.Dispose(); }
+        Drop(hostCall);
+        foreach (var c in viewerCalls.ToArray()) Drop(c);
+    }
     internal event Action<DesktopWindow>? OpeningDesktop;
 
     private void ConfigureDesktop()
@@ -160,7 +192,7 @@ public partial class MainWindow
 
     private void SaveIdle(object sender, RoutedEventArgs e)
     {
-        if (target == null || call is { Viewer: false }) return;
+        if (target == null || hostCall != null) return;
         int minutes = 0;
         if (NeverIdle.IsChecked != true &&
             (!int.TryParse(IdleMinutesBox.Text, out minutes) || minutes is < 1 or > 1440))
@@ -183,38 +215,64 @@ public partial class MainWindow
 
     private void HideIdle(object sender, RoutedEventArgs e) => IdleOptions.Visibility = Visibility.Collapsed;
 
-    private bool CanUseDesktop => call?.Ip != null ? IpAuthorized(call) : call?.ServiceBridge == true ? ServiceBridgeConnected : call?.Quick == true ? CanAssist : !StandaloneHome && target != null && service.SupportsDesktop && synced &&
+    private bool CanUsePersonalDesktop => !StandaloneHome && target != null && service.SupportsDesktop && synced &&
         directory != null && DevicesPage.Visibility == Visibility.Visible &&
         directory.Devices.Any(d => d.Id == directory.Current && d.DeviceControl);
 
+    private bool CanUseDesktopFor(Call current) => current.Ip != null ? IpAuthorized(current)
+        : current.ServiceBridge ? ServiceBridgeConnected
+        : current.Quick ? CanAssist
+        : CanUsePersonalDesktop;
+
+    private void FocusCall(Call existing)
+    {
+        if (existing.ViewerPane is not { } pane || pane.HostWindow is not { } win) return;
+        win.SelectPane(pane);
+        if (win.WindowState == WindowState.Minimized) win.WindowState = WindowState.Normal;
+        win.Activate();
+    }
+
     private void RequestDesktop(Device peer)
     {
-        if (call != null)
+        if (hostCall != null) { RestoreWindow(); return; }
+        if (viewerCalls.FirstOrDefault(c => !c.Quick && c.Ip == null && c.Peer.Id == peer.Id) is { } existing)
         {
-            if (call.Viewer) call.Window.Activate();
-            else RestoreWindow();
+            FocusCall(existing);
             return;
         }
-        if (OtherSession || busy || MenuOpen || EditingAccess || EditingDevice || configuringDisplay) return;
+        if (viewerCalls.Count >= MaxViewerCalls)
+        {
+            Notice($"同時最多可開啟 {MaxViewerCalls} 個遠端分頁，請先關閉其中一個分頁。", true);
+            return;
+        }
+        if (invitation != null || ipDial != null || busy || MenuOpen || EditingAccess || EditingDevice || configuringDisplay) return;
         if (!service.SupportsDesktop) { Notice("請先用新版部署精靈更新原服務。", true); return; }
-        if (!CanUseDesktop) { Notice("本機目前沒有遠端控制權限，請確認登入狀態。", true); return; }
+        if (!CanUsePersonalDesktop) { Notice("本機目前沒有遠端控制權限，請確認登入狀態。", true); return; }
         if (!peer.DeviceControl) { Notice("請確認對方電腦已更新至 v0.2.1 以上並開啟 MyLink。", true); return; }
+        Call? started = null;
         try
         {
             Notice();
-            var current = StartDesktop(Guid.NewGuid(), peer, true);
-            _ = Signal("request", current.Id, current.Peer.Id, current.Cipher.PublicKey);
+            started = StartDesktop(Guid.NewGuid(), peer, true);
+            _ = Signal("request", started.Id, started.Peer.Id, started.Cipher.PublicKey);
         }
-        catch { EndDesktop(); Notice("無法開啟遠端桌面。", true); }
+        catch
+        {
+            if (started != null) EndDesktop(started);
+            Notice("無法開啟遠端桌面。", true);
+        }
     }
 
     private Call StartDesktop(Guid id, Device peer, bool viewer, DesktopCipher? assistCipher = null, bool viewOnly = false, bool password = false, IpChannel? ip = null, bool once = false, bool serviceBridge = false)
     {
         var instance = ip != null ? Guid.Empty : assistCipher == null ? target!.Instance : AssistConnection.Protocol;
         var policy = viewer ? HostPolicy.Default : Policy;
-        if (!viewer && (!policy.Screen || SafetyOpen)) throw new InvalidOperationException();
-        var current = call = new Call(instance, id, peer, viewer, assistCipher, viewOnly || !policy.Input)
+        if (!viewer && (!policy.Screen || SafetyOpen || HasAnyCall)) throw new InvalidOperationException();
+        if (viewer && !CanStartViewerCall) throw new InvalidOperationException();
+        var current = new Call(instance, id, peer, viewer, assistCipher, viewOnly || !policy.Input)
             { PasswordAccess = password, Ip = ip, Permissions = policy, Once = once, ServiceBridge = serviceBridge };
+        if (viewer) viewerCalls.Add(current);
+        else hostCall = current;
         AccessPassword.Clear();
         RememberAccess.IsChecked = false;
         RefreshAssist();
@@ -227,11 +285,15 @@ public partial class MainWindow
         }
         else OpenViewer(current);
         RefreshDisplay();
-        SystemEvents.SessionSwitch += DesktopSessionChanged;
-        SystemEvents.PowerModeChanged += DesktopPowerChanged;
+        if (!desktopEventsHooked)
+        {
+            desktopEventsHooked = true;
+            SystemEvents.SessionSwitch += DesktopSessionChanged;
+            SystemEvents.PowerModeChanged += DesktopPowerChanged;
+        }
         current.Timer.Tick += (_, _) =>
         {
-            if (call != current) return;
+            if (!HasCall(current)) return;
             if (!viewer && current.Ready && CanShare(current))
             {
                 display?.Renew();
@@ -265,22 +327,22 @@ public partial class MainWindow
                 else DiscardIncoming(current);
             }
             if (now - current.Activity > 10000 || (current.Direct && now - current.LastRelay > 8000) ||
-                (viewer ? !current.Window.IsVisible : !CanShare(current)))
-                EndDesktop(message: "已中斷遠端桌面。", outcome: LostLink);
+                (viewer ? current.Pane.HostWindow is not { IsVisible: true } : !CanShare(current)))
+                EndDesktop(current, message: "已中斷遠端桌面。", outcome: LostLink);
             else if (current.Direct && now - current.LastLease >= 1900)
             {
                 current.LastLease = now;
                 _ = SendPacket(current, [DesktopLan.Lease]);
             }
             else if (viewer && !current.Direct && !current.Negotiating && !current.P2pNegotiating && !current.Connected &&
-                now >= current.RetryAt && CanUseDesktop)
+                now >= current.RetryAt && CanUseDesktopFor(current))
             {
                 if (current.P2pReady && current.P2pAttempt < 2 &&
                     current.LastRoute is RouteStatus.DifferentNetwork or RouteStatus.NoLocal or RouteStatus.NoRemote)
                     _ = BeginP2p(current);
                 else BeginLan(current);
             }
-            if (call == current && !viewer && current.IdleMinutes > 0)
+            if (HasCall(current) && !viewer && current.IdleMinutes > 0)
             {
                 if (current.Presented && !current.WaitingForDisplay &&
                     (current.Player?.IsPlaying == true || current.Surface!.PlayingVideo))
@@ -292,52 +354,132 @@ public partial class MainWindow
                     else _ = Signal("activity", current.Id, ageMs: age);
                 }
                 if (ip != null && now - current.LastUse >= current.IdleMinutes.Value * 60_000L)
-                    EndDesktop(message: "IP 直連已閒置逾時。", outcome: IdleEnd);
+                    EndDesktop(current, message: "IP 直連已閒置逾時。", outcome: IdleEnd);
             }
         };
         current.Timer.Start();
         return current;
     }
 
+    private DesktopWindow CreateDesktopWindow(DesktopPane pane, DesktopWindow? inheritFrom = null)
+    {
+        var win = new DesktopWindow(pane) { Icon = Icon };
+        if (inheritFrom != null)
+        {
+            win.ShowActivated = inheritFrom.ShowActivated;
+            win.ShowInTaskbar = inheritFrom.ShowInTaskbar;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = inheritFrom.Left + 36;
+            win.Top = inheritFrom.Top + 36;
+            win.Width = inheritFrom.Width;
+            win.Height = inheritFrom.Height;
+        }
+        win.Activated += (_, _) => lastFocusedWindow = win;
+        win.DashboardRequested += () => RestoreWindow();
+        win.WindowClosed += OnDesktopWindowClosed;
+        viewerWindows.Add(win);
+        lastFocusedWindow = win;
+        RefreshMergeButtons();
+        return win;
+    }
+
+    private void OnDesktopWindowClosed(DesktopWindow win)
+    {
+        viewerWindows.Remove(win);
+        if (ReferenceEquals(lastFocusedWindow, win)) lastFocusedWindow = viewerWindows.FirstOrDefault();
+        foreach (var pane in win.Panes.ToArray())
+        {
+            if (FindCallByPane(pane) is { } active)
+                EndDesktop(active, close: false);
+        }
+        RefreshMergeButtons();
+    }
+
+    internal void DetachTab(DesktopPane pane)
+    {
+        if (pane.HostWindow is not { } source || source.Panes.Count <= 1) return;
+        source.ExtractPane(pane);
+        var detached = CreateDesktopWindow(pane, inheritFrom: source);
+        OpeningDesktop?.Invoke(detached);
+        detached.Show();
+        RefreshMergeButtons();
+    }
+
+    internal void ReattachTab(DesktopPane pane)
+    {
+        if (pane.HostWindow is not { } source) return;
+        var targetWin = viewerWindows.FirstOrDefault(w => !ReferenceEquals(w, source));
+        if (targetWin == null) return;
+        int remaining = source.ExtractPane(pane);
+        targetWin.AddPane(pane, select: true);
+        lastFocusedWindow = targetWin;
+        if (remaining == 0) source.ForceClose();
+        if (targetWin.WindowState == WindowState.Minimized) targetWin.WindowState = WindowState.Normal;
+        if (targetWin.ShowActivated) targetWin.Activate();
+        RefreshMergeButtons();
+    }
+
+    private void RefreshMergeButtons()
+    {
+        bool multipleWindows = viewerWindows.Count > 1;
+        foreach (var win in viewerWindows)
+            win.SetCanMerge(multipleWindows && win.Panes.Count == 1);
+    }
+
     private void OpenViewer(Call current)
     {
-        var window = current.Window;
-        window.ViewOnly = current.ViewOnly;
+        var pane = current.Pane;
+        pane.ViewOnly = current.ViewOnly;
         SetupPaste(current);
         if (current.Quick)
-            window.ShowSound(false, false, current.AllowsSound
+            pane.ShowSound(false, false, current.AllowsSound
                 ? "無人值守的遠端聲音需要兩端都更新至 v0.2.29 以上。"
                 : "一般 ID 連線不分享聲音。");
-        if (current.ViewOnly) window.Title += "（僅觀看）";
-        window.Icon = Icon;
-        window.Closed += (_, _) => { if (call == current) EndDesktop(close: false); };
-        window.Control += input =>
+        if (current.ViewOnly) pane.AppendTitle("（僅觀看）");
+        pane.CloseRequested += () => { if (HasCall(current)) EndDesktop(current); };
+        pane.DetachRequested += () => DetachTab(pane);
+        pane.ReattachRequested += () => ReattachTab(pane);
+        pane.Control += input =>
         {
-            if (!current.ViewOnly && call == current && current.Ready && window.HasFrame)
+            if (!current.ViewOnly && HasCall(current) && current.Ready && pane.HasFrame)
             {
                 current.InputAt = Environment.TickCount64;
-                window.ExpectInput(input);
+                pane.ExpectInput(input);
                 _ = SendInputPacket(current, input.Encode());
             }
         };
-        window.SelectSource += mode =>
+        pane.SelectSource += mode =>
         {
-            if (call == current && current.Ready && current.CaptureOptions && CanUseDesktop)
+            if (HasCall(current) && current.Ready && current.CaptureOptions && CanUseDesktopFor(current))
                 _ = SendPacket(current, [DesktopLan.CaptureChoice, (byte)mode]);
         };
-        window.OpenPlayer.Click += (_, _) =>
+        pane.OpenPlayer.Click += (_, _) =>
         {
-            if (call == current && current.Ready && current.VideoOptions && CanUseDesktop)
+            if (HasCall(current) && current.Ready && current.VideoOptions && CanUseDesktopFor(current))
                 _ = SendPacket(current, [DesktopLan.ShowPlayer]);
         };
-        window.Speaker.Click += (_, _) => ToggleSound(current);
-        window.SendSasRequested += () =>
+        pane.Speaker.Click += (_, _) => ToggleSound(current);
+        pane.SendSasRequested += () =>
         {
-            if (!current.ViewOnly && call == current && current.Ready && current.Stage == ServiceStage.PreLoginConsole)
+            if (!current.ViewOnly && HasCall(current) && current.Ready && current.Stage == ServiceStage.PreLoginConsole)
                 _ = SendPacket(current, [DesktopLan.SendSas]);
         };
-        OpeningDesktop?.Invoke(window);
-        window.Show();
+
+        var primary = viewerWindows.FirstOrDefault();
+        if (primary != null)
+        {
+            primary.AddPane(pane, select: true);
+            lastFocusedWindow = primary;
+            RefreshMergeButtons();
+            if (primary.WindowState == WindowState.Minimized) primary.WindowState = WindowState.Normal;
+            if (primary.ShowActivated) primary.Activate();
+        }
+        else
+        {
+            var win = CreateDesktopWindow(pane);
+            OpeningDesktop?.Invoke(win);
+            win.Show();
+        }
     }
 
     private void ShowPlayer(Call current)
@@ -370,7 +512,7 @@ public partial class MainWindow
     private void NavigateAway(string destination, Action navigate)
     {
         if (invitation != null || ipDial != null || EditingAccess) { Notice("請先完成或取消目前的連線或設定。", true); return; }
-        if (call == null) { navigate(); return; }
+        if (!HasAnyCall) { navigate(); return; }
         pendingNavigation = navigate;
         LeaveDesktopText.Text = $"{destination}會中斷目前的遠端連線。要繼續嗎？";
         LeaveDesktopPanel.Visibility = Visibility.Visible;
@@ -393,23 +535,33 @@ public partial class MainWindow
 
     private void EndDesktop(bool notify = true, bool close = true, string? message = null, string? outcome = null)
     {
-        if (call is not { } current) return;
+        if (hostCall is { } host) EndDesktop(host, notify, close, message, outcome);
+        foreach (var viewer in viewerCalls.ToArray()) EndDesktop(viewer, notify, close, message, outcome);
+    }
+
+    private void EndDesktop(Call? current, bool notify = true, bool close = true, string? message = null, string? outcome = null)
+    {
+        if (current == null || !HasCall(current)) return;
         outcome ??= !current.Ready ? NotAccepted : message == null ? NormalEnd : "連線中斷";
         LogCall(current, outcome);
         SaveCenter(current);
-        call = null;
+        if (ReferenceEquals(hostCall, current)) hostCall = null;
+        else viewerCalls.Remove(current);
         current.LocalCopies?.Dispose();
         current.LocalCopies = null;
         AbortPaste(current);
         current.FirstFrame = null;
-        RefreshAssist();
-        ClearNavigation();
+        if (!HasAnyCall) ClearNavigation();
         CloseSound(current);
-        display?.Release();
+        if (!current.Viewer) display?.Release();
         RefreshDisplay();
         current.Timer.Stop();
-        SystemEvents.SessionSwitch -= DesktopSessionChanged;
-        SystemEvents.PowerModeChanged -= DesktopPowerChanged;
+        if (!HasAnyCall && desktopEventsHooked)
+        {
+            desktopEventsHooked = false;
+            SystemEvents.SessionSwitch -= DesktopSessionChanged;
+            SystemEvents.PowerModeChanged -= DesktopPowerChanged;
+        }
         current.Route?.Dispose();
         current.Route = null;
         current.Lan?.Dispose();
@@ -440,26 +592,29 @@ public partial class MainWindow
         current.PendingRelay.Clear();
         current.Previous = null;
         current.Player?.Close();
-        if (close) current.ViewerWindow?.Close();
+        if (current.ViewerPane is { } pane)
+        {
+            if (close && pane.HostWindow is { } hostWin) hostWin.RemovePane(pane, closeIfEmpty: true);
+            else pane.DisposePane();
+            RefreshMergeButtons();
+        }
+        RefreshAssist();
         if (current.Ip != null)
         {
             IpMessage(message ?? "IP 直連已結束。");
             if (MenuOpen) RefreshFeatures();
-            RefreshAssist();
             return;
         }
         if (current.ServiceBridge)
         {
             if (notify) _ = serviceBridge?.SendCallEndAsync(current.Id, outcome);
             AssistInfo.Text = message ?? "本次服務模式協助已結束。";
-            RefreshAssist();
             return;
         }
         if (current.Quick)
         {
             if (notify) _ = SendAssist(new {type="end",id=current.Id});
             AssistInfo.Text = message ?? "本次協助已結束。";
-            RefreshAssist();
             return;
         }
         if (notify) _ = Signal("end", current.Id);
@@ -475,14 +630,18 @@ public partial class MainWindow
             var signal = JsonSerializer.Serialize(new { type, id, peer, key, idleMinutes, ageMs });
             await service.DesktopSend(target, Encoding.UTF8.GetBytes("desk:" + signal), false);
         }
-        catch { if (call is {Quick:false, Ip:null} && call.Id == id) EndDesktop(false, message: "連線已中斷。"); }
+        catch
+        {
+            if (FindCall(id) is { Quick: false, Ip: null } broken)
+                EndDesktop(broken, false, message: "連線已中斷。");
+        }
     }
 
     private async Task SendPacket(Call current, byte[] payload)
     {
-        if (call != current || !current.Ready || !CanUseDesktop) return;
+        if (!HasCall(current) || !current.Ready || !CanUseDesktopFor(current)) return;
         if (current.Ip != null) { await SendLocal(current, payload, true); return; }
-        if (++current.Writes > 32) { EndDesktop(message: "網路過慢，已停止遠端控制。"); return; }
+        if (++current.Writes > 32) { EndDesktop(current, message: "網路過慢，已停止遠端控制。"); return; }
         try
         {
             if (current.ServiceBridge)
@@ -500,15 +659,13 @@ public partial class MainWindow
                 await dedicated.Send(packet);
             else await service.DesktopSend(target!, packet, true);
         }
-        catch { if (call == current) EndDesktop(message: "無法傳送資料，已停止遠端控制。"); }
+        catch { if (HasCall(current)) EndDesktop(current, message: "無法傳送資料，已停止遠端控制。"); }
         finally { current.Writes--; }
     }
 
     private void DesktopMessage(byte[] data, bool binary)
     {
-        // A Personal packet (even an offer with the same ID) must never
-        // enter the independently authorized quick-assistance session.
-        if (OtherSession || StandaloneHome)
+        if (StandaloneHome)
         {
             if (!binary)
             {
@@ -521,11 +678,14 @@ public partial class MainWindow
             }
             return;
         }
+        Call? targetCall = null;
         try
         {
             if (binary)
             {
-                if (call is { Quick: false, Ip: null } active && CanUseDesktop)
+                var active = FindCallFromPacket(data, quick: false);
+                targetCall = active;
+                if (active != null && CanUseDesktopFor(active))
                 {
                     if (!active.Ready && active.RelayConnectCts != null)
                     {
@@ -545,7 +705,7 @@ public partial class MainWindow
             if (msg.Type == "offer")
             {
                 var peer = directory?.Devices.FirstOrDefault(d => d.Id == msg.Peer && d.DeviceControl && d.Online);
-                if (call != null || busy || MenuOpen || EditingAccess || EditingDevice || configuringDisplay || !CanUseDesktop || !AcceptPersonalControl ||
+                if (HasAnyCall || invitation != null || ipDial != null || busy || MenuOpen || EditingAccess || EditingDevice || configuringDisplay || !CanUsePersonalDesktop || !AcceptPersonalControl ||
                     peer == null || peer.Id == directory!.Current || msg.Key == null)
                 {
                     _ = Signal("end", msg.Id);
@@ -558,14 +718,16 @@ public partial class MainWindow
                     return;
                 }
                 var host = StartDesktop(msg.Id, peer, false);
+                targetCall = host;
                 host.Cipher.Connect(msg.Key);
                 _ = Signal("accept", host.Id, host.Peer.Id, host.Cipher.PublicKey, HostIdleMinutes);
                 return;
             }
-            if (call is not { } current || current.Id != msg.Id) return;
+            if (FindCall(msg.Id) is not { Quick: false, Ip: null } current) return;
+            targetCall = current;
             if (msg.Type != "ready")
             {
-                EndDesktop(false, outcome: msg.Type is "idle" or "expired" ? IdleEnd : current.Ready ? NormalEnd : NotAccepted, message: msg.Type switch
+                EndDesktop(current, false, outcome: msg.Type is "idle" or "expired" ? IdleEnd : current.Ready ? NormalEnd : NotAccepted, message: msg.Type switch
                 {
                     "unavailable" => "無法連線。請確認對方已驗證登入、保持在線且沒有其他控制連線。",
                     "idle" => $"遠端控制已閒置 {current.IdleMinutes} 分鐘，自動斷線。需要時可重新連線。",
@@ -574,14 +736,14 @@ public partial class MainWindow
                 });
                 return;
             }
-            if (!CanUseDesktop || current.Ready || current.Peer.Id != msg.Peer) throw new InvalidDataException();
+            if (!CanUseDesktopFor(current) || current.Ready || current.Peer.Id != msg.Peer) throw new InvalidDataException();
             if (current.Viewer) current.Cipher.Connect(msg.Key!);
             if (service.SupportsDedicatedRelay && !string.IsNullOrEmpty(msg.RelayToken))
                 _ = ConnectDedicatedRelay(current, msg.IdleMinutes, msg.RelayToken);
             else
                 ReadyDesktop(current, msg.IdleMinutes);
         }
-        catch { EndDesktop(message: "無法建立有效的遠端連線，已停止控制。"); }
+        catch { if (targetCall != null) EndDesktop(targetCall, message: "無法建立有效的遠端連線，已停止控制。"); }
     }
 
     private async Task ConnectDedicatedRelay(Call current, int? idleMinutes, string token)
@@ -604,7 +766,7 @@ public partial class MainWindow
             if (ReferenceEquals(current.RelayConnectCts, cts)) current.RelayConnectCts = null;
             cts.Dispose();
         }
-        if (call != current || current.Ready || !CanUseDesktop)
+        if (!HasCall(current) || current.Ready || !CanUseDesktopFor(current))
         {
             relay?.Dispose();
             return;
@@ -613,20 +775,20 @@ public partial class MainWindow
         {
             current.DedicatedRelay = relay;
             ReadyDesktop(current, idleMinutes);
-            if (call != current) { relay.Dispose(); return; }
+            if (!HasCall(current)) { relay.Dispose(); return; }
             relay.StartReading(
                 packet => Dispatcher.InvokeAsync(() =>
                 {
-                    if (call == current && ReferenceEquals(current.DedicatedRelay, relay) && current.Ready && CanUseDesktop)
+                    if (HasCall(current) && ReferenceEquals(current.DedicatedRelay, relay) && current.Ready && CanUseDesktopFor(current))
                     {
                         try { ReceiveRelay(current, current.Cipher.Open(packet)); }
-                        catch { EndDesktop(message: "無法驗證遠端資料，已停止控制。"); }
+                        catch { EndDesktop(current, message: "無法驗證遠端資料，已停止控制。"); }
                     }
                 }),
                 () => Dispatcher.InvokeAsync(() =>
                 {
-                    if (call == current && ReferenceEquals(current.DedicatedRelay, relay))
-                        EndDesktop(message: "專屬中繼連線已中斷。", outcome: LostLink);
+                    if (HasCall(current) && ReferenceEquals(current.DedicatedRelay, relay))
+                        EndDesktop(current, message: "專屬中繼連線已中斷。", outcome: LostLink);
                 }));
         }
         else
@@ -657,9 +819,9 @@ public partial class MainWindow
         if (current.Ip != null)
         {
             current.Modern = true;
-            current.ViewerWindow?.EnableText();
+            current.ViewerPane?.EnableText();
             ActivateLan(current);
-            if (call == current && current.Viewer) StartViewerFrames(current);
+            if (HasCall(current) && current.Viewer) StartViewerFrames(current);
             return;
         }
         if (current.Viewer)
@@ -721,7 +883,7 @@ public partial class MainWindow
         if (current.Modern && ReceiveSound(current, data)) return;
         if (current.Ip != null && current.PeerPolicy && data is [IpEnd, 0 or 1])
         {
-            EndDesktop(false, message: data[1] == 1 ? "IP 直連已閒置逾時。" : "對方已結束 IP 直連。",
+            EndDesktop(current, false, message: data[1] == 1 ? "IP 直連已閒置逾時。" : "對方已結束 IP 直連。",
                 outcome: data[1] == 1 ? IdleEnd : NormalEnd);
             return;
         }
@@ -839,7 +1001,7 @@ public partial class MainWindow
             }
             if (current.VideoOptions && !current.Viewer && data is [DesktopLan.ShowPlayer])
             {
-                if (!CanShare(current)) { EndDesktop(); return; }
+                if (!CanShare(current)) { EndDesktop(current); return; }
                 // Only an empty local window. No path, URL or media is accepted from the peer.
                 if (!current.ViewOnly && current.Presented && !current.Protected) ShowPlayer(current);
                 return;
@@ -853,7 +1015,7 @@ public partial class MainWindow
             if (!current.Viewer && data is [DesktopLan.CaptureChoice, var choice] &&
                 choice <= (byte)CaptureMode.GDI)
             {
-                if (!CanShare(current)) { EndDesktop(); return; }
+                if (!CanShare(current)) { EndDesktop(current); return; }
                 if (!current.Protected) current.Mode = (CaptureMode)choice;
                 current.Reported = null;
                 current.Wake?.TrySetResult();
@@ -937,7 +1099,7 @@ public partial class MainWindow
     private async Task DisplayRelay(Call current, byte[] data)
     {
         current.DecodingRelay = true;
-        while (call == current && !current.Direct)
+        while (HasCall(current) && !current.Direct)
         {
             await DisplayFrame(current, data, false);
             if (!current.PendingRelay.TryDequeue(out var next)) break;
@@ -952,7 +1114,7 @@ public partial class MainWindow
         if ((flags & 1) == 0 && !current.ViewOnly)
         {
             current.ViewOnly = current.Window.ViewOnly = true;
-            current.Window.Title += "（僅觀看）";
+            current.Window.AppendTitle("（僅觀看）");
             current.Window.OpenPlayer.Visibility = Visibility.Collapsed;
         }
         if ((flags & 2) == 0 || current.ViewOnly)
@@ -963,7 +1125,7 @@ public partial class MainWindow
             if ((flags & 4) == 0) limits.Add("文字複製");
             if ((flags & 8) == 0) limits.Add("傳入檔案");
             if ((flags & 16) == 0) limits.Add("取出檔案");
-            current.Window.Title += "  ·  未授權" + string.Join("、", limits);
+            current.Window.AppendTitle("  ·  未授權" + string.Join("、", limits));
         }
     }
 
@@ -972,7 +1134,7 @@ public partial class MainWindow
     private async Task WaitForInvitation(Call current)
     {
         await Task.Delay(400);
-        if (call == current && current.HoldingFirst && !current.Negotiating)
+        if (HasCall(current) && current.HoldingFirst && !current.Negotiating)
             ResumeFirstFrame(current);
     }
 
@@ -981,13 +1143,13 @@ public partial class MainWindow
     private async Task ReleaseFirstSoon(Call current)
     {
         await Task.Delay(450);
-        if (call == current && current.HoldingFirst && !current.Connected)
+        if (HasCall(current) && current.HoldingFirst && !current.Connected)
             ResumeFirstFrame(current);
     }
 
     private void ResumeFirstFrame(Call current)
     {
-        if (call != current || current.Viewer || !current.HoldingFirst) return;
+        if (!HasCall(current) || current.Viewer || !current.HoldingFirst) return;
         current.HoldingFirst = false;
         if (current.Connected && current.Route?.Extended == true)
         {
@@ -1005,11 +1167,11 @@ public partial class MainWindow
         {
             current.SwitchRequested = true;
             _ = SendPacket(current, [DesktopLan.Switch]);
-            if (call != current) return;
+            if (!HasCall(current)) return;
             ActivateLan(current);
         }
         RequestFrame(current);
-        if (current.Direct && call == current) RequestFrame(current);
+        if (current.Direct && HasCall(current)) RequestFrame(current);
     }
 
     private void BeginLan(Call current)
@@ -1049,7 +1211,7 @@ public partial class MainWindow
                 if (current.HoldingFirst) _ = ReleaseFirstSoon(current);
             }
             if (current.Lan != null && await current.Lan.Connect(intro, packet => SendPacket(current, packet))
-                && call == current)
+                && HasCall(current))
             {
                 current.Negotiating = false;
                 current.P2p?.Dispose();
@@ -1067,7 +1229,7 @@ public partial class MainWindow
         }
         catch { /* Network isolation, firewall and timeouts leave the relay intact. */ }
         current.Negotiating = false;
-        if (call == current)
+        if (HasCall(current))
         {
             current.LastRoute = current.Lan?.Status ?? RouteStatus.Failed;
             if (current.Viewer) current.Window.ReportRoute(current.LastRoute.Value);
@@ -1077,20 +1239,20 @@ public partial class MainWindow
             current.RetryAt = long.MaxValue;
         current.Lan?.Dispose();
         current.Lan = null;
-        if (call != current) return;
+        if (!HasCall(current)) return;
         if (current.SwitchRequested) ReturnToRelay(current);
         else if (!current.Viewer) ResumeFirstFrame(current);
         else if (current.DirectStartPending) StartViewerFrames(current);
-        if (call == current && current.Viewer && current.P2pReady && !current.Direct && !current.Connected &&
+        if (HasCall(current) && current.Viewer && current.P2pReady && !current.Direct && !current.Connected &&
             !current.P2pNegotiating && current.P2pAttempt == 0)
             _ = BeginP2p(current);
     }
 
     private async Task BeginP2p(Call current)
     {
-        if (call != current || !current.Viewer || current.Direct || current.Connected ||
+        if (!HasCall(current) || !current.Viewer || current.Direct || current.Connected ||
             current.Negotiating || current.P2pNegotiating || current.Ip != null ||
-            current.Stage != ServiceStage.NormalDesktop || !current.P2pReady || !CanUseDesktop)
+            current.Stage != ServiceStage.NormalDesktop || !current.P2pReady || !CanUseDesktopFor(current))
             return;
         current.P2p?.Dispose();
         current.P2p = null;
@@ -1103,13 +1265,13 @@ public partial class MainWindow
         bool ok = false;
         try { ok = await Task.Run(() => p2p.ConnectAsViewer()); }
         catch { ok = false; }
-        if (call != current || !ReferenceEquals(current.P2p, p2p))
+        if (!HasCall(current) || !ReferenceEquals(current.P2p, p2p))
         {
             p2p.Dispose();
             return;
         }
         current.P2pNegotiating = false;
-        if (ok && !current.Direct && !current.Connected && CanUseDesktop)
+        if (ok && !current.Direct && !current.Connected && CanUseDesktopFor(current))
         {
             current.Route?.Dispose();
             current.Route = p2p;
@@ -1121,7 +1283,7 @@ public partial class MainWindow
         }
         p2p.Dispose();
         current.P2p = null;
-        if (call == current && !current.Direct && !current.Connected)
+        if (HasCall(current) && !current.Direct && !current.Connected)
         {
             current.Window.ReportRoute(current.LastRoute ?? RouteStatus.DifferentNetwork);
             current.RetryAt = Environment.TickCount64 + 45000;
@@ -1131,7 +1293,7 @@ public partial class MainWindow
     private async Task AcceptP2p(Call current, byte[] offerPacket)
     {
         int attempt = DesktopP2p.PeekAttempt(offerPacket);
-        if (attempt <= 0 || call != current || current.Viewer || current.Direct || current.Connected ||
+        if (attempt <= 0 || !HasCall(current) || current.Viewer || current.Direct || current.Connected ||
             current.Negotiating || current.P2pNegotiating || current.Ip != null || !CanShare(current))
             return;
         current.P2p?.Dispose();
@@ -1143,7 +1305,7 @@ public partial class MainWindow
         bool ok = false;
         try { ok = await Task.Run(() => p2p.ConnectAsHost(offerPacket)); }
         catch { ok = false; }
-        if (call != current || !ReferenceEquals(current.P2p, p2p))
+        if (!HasCall(current) || !ReferenceEquals(current.P2p, p2p))
         {
             p2p.Dispose();
             return;
@@ -1161,7 +1323,7 @@ public partial class MainWindow
         }
         p2p.Dispose();
         current.P2p = null;
-        if (call == current && current.SwitchRequested) ReturnToRelay(current);
+        if (HasCall(current) && current.SwitchRequested) ReturnToRelay(current);
     }
 
     private void ActivateLan(Call current)
@@ -1189,12 +1351,12 @@ public partial class MainWindow
         Task displayFrame = Task.CompletedTask;
         try
         {
-            while (call == current && current.Direct)
+            while (HasCall(current) && current.Direct)
             {
                 int limit = current.Viewer ? DesktopVideo.Limit : current.PasteReady ? PasteWire.Direct : 1025;
                 var (packet, control) = current.Ip is { } ip ? await ip.Read(limit) : (await route!.Read(limit), false);
-                if (call != current || route != current.Route || !current.Direct) return;
-                if (!CanUseDesktop) { EndDesktop(); return; }
+                if (!HasCall(current) || route != current.Route || !current.Direct) return;
+                if (!CanUseDesktopFor(current)) { EndDesktop(current); return; }
                 if (control) { ReceiveRelay(current, packet); continue; }
                 if (ReceivePaste(current, packet, true))
                 {
@@ -1212,7 +1374,7 @@ public partial class MainWindow
                     // While copying from the host, consume file/audio packets
                     // during decoding. Only one decoder may run at a time.
                     await displayFrame;
-                    if (call != current || !current.Direct || route != current.Route) return;
+                    if (!HasCall(current) || !current.Direct || route != current.Route) return;
                     displayFrame = DisplayFrame(current, packet, true);
                     if (current.Receiving is not { Tree: true }) await displayFrame;
                 }
@@ -1224,10 +1386,10 @@ public partial class MainWindow
 
     private void ReturnToRelay(Call current, bool peerRequested = false)
     {
-        if (call != current || !(current.Direct || current.SwitchRequested)) return;
+        if (!HasCall(current) || !(current.Direct || current.SwitchRequested)) return;
         if (current.Ip != null)
         {
-            EndDesktop(message: "IP 直連已中斷。請確認對方仍在接收，並檢查網路後重新連線。", outcome: LostLink);
+            EndDesktop(current, message: "IP 直連已中斷。請確認對方仍在接收，並檢查網路後重新連線。", outcome: LostLink);
             return;
         }
         bool wasP2p = current.Route?.IsP2p == true;
@@ -1265,7 +1427,7 @@ public partial class MainWindow
 
     private async Task SendLocal(Call current, byte[] payload, bool control = false)
     {
-        if (++current.Writes > 32) { EndDesktop(message: "網路過慢，已停止遠端控制。"); return; }
+        if (++current.Writes > 32) { EndDesktop(current, message: "網路過慢，已停止遠端控制。"); return; }
         var route = current.Route;
         try
         {
@@ -1466,7 +1628,7 @@ public partial class MainWindow
             }
             else if (!(data is [0] && current.Window.HasFrame))
                 frame = await Task.Run(() => DesktopWindow.Decode(data, direct));
-            if (call != current || epoch != current.RouteEpoch) return;
+            if (!HasCall(current) || epoch != current.RouteEpoch) return;
             current.Activity = Environment.TickCount64;
             long elapsed = current.Activity - requested;
             double decodeMs = Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
@@ -1482,6 +1644,7 @@ public partial class MainWindow
             else
             {
                 current.DecodeMs = 0;
+                bool hadFrame = current.Window.HasFrame;
                 if (frame != null)
                 {
                     current.DecodeMs = Math.Clamp((int)Math.Ceiling(decodeMs), 0, 255);
@@ -1489,10 +1652,14 @@ public partial class MainWindow
                         video ? Stopwatch.GetElapsedTime(begin, current.Codec.DecodeCompleted).TotalMilliseconds : decodeMs, begin);
                 }
                 current.Window.Display(frame, elapsed, data.Length);
-                if (current.FirstFrame is { } first && current.Window.HasFrame && call == current)
+                if (!hadFrame && current.Window.HasFrame && HasCall(current))
                 {
-                    current.FirstFrame = null;
-                    first();
+                    RefreshAssist();
+                    if (current.FirstFrame is { } first)
+                    {
+                        current.FirstFrame = null;
+                        first();
+                    }
                 }
                 if (video) current.Window.NotifyVideo(data, current.Codec);
             }
@@ -1514,10 +1681,10 @@ public partial class MainWindow
                 RelayDepth(current.Pipeline, elapsed, data.Length);
             int missing = depth - current.Requested.Count;
             var route = current.Route;
-            for (int i = 0; i < missing && call == current && route == current.Route; ++i)
+            for (int i = 0; i < missing && HasCall(current) && route == current.Route; ++i)
                 RequestFrame(current);
         }
-        catch { if (call == current) EndDesktop(message: "無法顯示遠端畫面，已停止連線。"); }
+        catch { if (HasCall(current)) EndDesktop(current, message: "無法顯示遠端畫面，已停止連線。"); }
     }
 
     // A second request hides one network round trip on a moving desktop.
@@ -1526,14 +1693,14 @@ public partial class MainWindow
         enabled && elapsed is >= 85 and <= 240 && size is > 1 and <= 180 * 1024 ? 2 : 1;
 
     private bool CanShare(Call current) =>
-        call == current && !current.Viewer && current.Permissions.Screen && CanUseDesktop &&
+        ReferenceEquals(hostCall, current) && !current.Viewer && current.Permissions.Screen && CanUseDesktopFor(current) &&
         (current.Ip != null || current.ServiceBridge || (current.Quick || AcceptPersonalControl) &&
         (!current.PasswordAccess || ((current.Once || QuickIdentity.Credential != null) && !QuickIdentity.Paused))) &&
         HostControlsAvailable && current.Surface is { Available: true };
 
     private void ProcessControl(Call current, byte[] data, int copyId = 0)
     {
-        if (!CanShare(current)) { EndDesktop(); return; }
+        if (!CanShare(current)) { EndDesktop(current); return; }
         var input = DesktopInput.Decode(data);
         if (input.Action != DesktopAction.Frame)
         {
@@ -1736,11 +1903,11 @@ public partial class MainWindow
         do
         {
             await Task.Delay(100);
-            if (call != current) return false;
-            if (!CanShare(current)) { EndDesktop(); return false; }
+            if (!HasCall(current)) return false;
+            if (!CanShare(current)) { EndDesktop(current); return false; }
             if (Ready()) return true;
         } while (Environment.TickCount64 < until);
-        EndDesktop(message: "尚未偵測到可用的主螢幕，請確認虛擬顯示器狀態後再連線。");
+        EndDesktop(current, message: "尚未偵測到可用的主螢幕，請確認虛擬顯示器狀態後再連線。");
         return false;
     }
 
@@ -1754,7 +1921,7 @@ public partial class MainWindow
             if (!current.RelayReady) throw new InvalidDataException();
             foreach (var part in RelayVideo.Split(frame, chunk))
             {
-                if (call != current || current.Direct) return;
+                if (!HasCall(current) || current.Direct) return;
                 await SendPacket(current, part);
             }
         }
@@ -1767,7 +1934,7 @@ public partial class MainWindow
         try
         {
             Task previousWrite = Task.CompletedTask;
-            while (call == current && current.Credits.Count > 0)
+            while (HasCall(current) && current.Credits.Count > 0)
             {
                 bool direct = current.Direct;
                 int epoch = current.RouteEpoch;
@@ -1809,9 +1976,9 @@ public partial class MainWindow
                     else await Task.WhenAny(Task.Delay((int)delay), current.Wake.Task);
                     current.Wake = null;
                 }
-                if (call != current) return;
+                if (!HasCall(current)) return;
                 if (epoch != current.RouteEpoch) continue;
-                if (!CanShare(current)) { EndDesktop(); return; }
+                if (!CanShare(current)) { EndDesktop(current); return; }
                 if (!await WaitForDisplay(current)) return;
                 if (epoch != current.RouteEpoch) continue;
                 current.LastCapture = Environment.TickCount64;
@@ -1848,9 +2015,9 @@ public partial class MainWindow
                 // Capture while the preceding frame is being sent. Only one
                 // video write can be pending, leaving room for sound and input.
                 await previousWrite;
-                if (call != current) return;
+                if (!HasCall(current)) return;
                 if (epoch != current.RouteEpoch) continue;
-                if (!CanShare(current)) { EndDesktop(); return; }
+                if (!CanShare(current)) { EndDesktop(current); return; }
                 // A null output means the screen changed during capture, not
                 // an unchanged frame. Keep the request for the new display.
                 var output = current.Surface!.CapturedOutput;
@@ -1904,7 +2071,7 @@ public partial class MainWindow
                 if (current.Credits.Count == 0 || (!direct && !current.RelayReady)) await previousWrite;
             }
         }
-        catch { if (call == current) EndDesktop(message: "無法分享桌面，已停止連線。"); }
+        catch { if (HasCall(current)) EndDesktop(current, message: "無法分享桌面，已停止連線。"); }
         finally { current.Processing = false; }
     }
 

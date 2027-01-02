@@ -48,7 +48,7 @@ internal sealed class PasteMeter
         rate = 0;
     }
 
-    internal void Advance(DesktopWindow? window, bool incoming, int size)
+    internal void Advance(DesktopPane? window, bool incoming, int size)
     {
         if (window == null || total <= 0 || size <= 0 || size > total - bytes) return;
         bytes += size;

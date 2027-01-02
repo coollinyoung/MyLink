@@ -95,8 +95,8 @@ public partial class MainWindow
         };
     }
 
-    private bool CanReceiveCopy(Call current) => call == current && current.Viewer && current.CopyReady &&
-        current.Ready && !current.ViewOnly && CanUseDesktop && current.Window.HasFrame &&
+    private bool CanReceiveCopy(Call current) => HasCall(current) && current.Viewer && current.CopyReady &&
+        current.Ready && !current.ViewOnly && CanUseDesktopFor(current) && current.Window.HasFrame &&
         current.Window.RemoteCopy.IsChecked == true;
 
     private static void DiscardIncoming(Call current)
@@ -118,14 +118,14 @@ public partial class MainWindow
             pending.Watch.Dispose();
             if (message != null) current.Window.PasteStatus(message);
             current.Window.MarkTransfer([]);
-            if (!current.Picks.ContainsKey(pending.Id) && current.Ready && CanUseDesktop && call == current)
+            if (!current.Picks.ContainsKey(pending.Id) && current.Ready && CanUseDesktopFor(current) && HasCall(current))
                 _ = SendInputPacket(current, PasteWire.Message(PasteKind.Cancel, pending.Id));
         }
         if (current.Receiving is not { } receiver) return;
         DiscardIncoming(current);
-        if (call != current) return;
+        if (!HasCall(current)) return;
         if (message != null) current.Window.PasteStatus(message);
-        if (current.Ready && CanUseDesktop)
+        if (current.Ready && CanUseDesktopFor(current))
             _ = SendInputPacket(current, PasteWire.Message(PasteKind.Cancel, receiver.Id));
     }
 
@@ -148,7 +148,7 @@ public partial class MainWindow
         }
         if (!current.CenterReady) current.Picks.Clear();
         current.LocalOrder = [];
-        current.ViewerWindow?.ClearTransferRows();
+        current.ViewerPane?.ClearTransferRows();
         current.Pending?.Watch.Dispose();
         current.Pending = null;
         if (current.Sending is { } sender)
@@ -159,7 +159,7 @@ public partial class MainWindow
         if (current.Receiving is { } receiver)
         {
             receiver.Interrupted = true;
-            current.ViewerWindow?.PasteStatus("複製已中斷，請重新複製同一批內容並貼到原位置續傳。");
+            current.ViewerPane?.PasteStatus("複製已中斷，請重新複製同一批內容並貼到原位置續傳。");
         }
         DiscardIncoming(current);
     }
@@ -182,8 +182,8 @@ public partial class MainWindow
 
     private async Task SendPaste(Call current, CopySource? copy = null, FileOffer? pull = null, TransferPick[]? choices = null, TransferJob? job = null)
     {
-        if (call != current || !current.Ready || current.ViewOnly || !current.PasteReady ||
-            current.Sending != null || !CanUseDesktop || current.Viewer != (copy == null && pull == null) ||
+        if (!HasCall(current) || !current.Ready || current.ViewOnly || !current.PasteReady ||
+            current.Sending != null || !CanUseDesktopFor(current) || current.Viewer != (copy == null && pull == null) ||
             (current.Viewer ? !current.Window.HasFrame : !current.CopyReady || !CanPaste(current))) return;
         var sending = current.Sending = new PasteSender(copy?.Id ?? pull?.Id ?? ++current.PasteId);
         int epoch = current.RouteEpoch;
@@ -195,7 +195,7 @@ public partial class MainWindow
         byte[]? digest = null;
         bool tree = false;
         bool started = false, completed = false, selectionRenamed = false;
-        var window = current.ViewerWindow;
+        var window = current.ViewerPane;
         var failure = PasteKind.Failed;
 
         async Task<PasteReply> Reply()
@@ -216,7 +216,7 @@ public partial class MainWindow
         async Task Send(byte[] packet)
         {
             token.ThrowIfCancellationRequested();
-            if (call != current || !CanUseDesktop || (!current.Viewer && !CanPaste(current)))
+            if (!HasCall(current) || !CanUseDesktopFor(current) || (!current.Viewer && !CanPaste(current)))
                 throw new OperationCanceledException();
             await SendInputPacket(current, packet);
             sending.Updated = Environment.TickCount64;
@@ -466,7 +466,7 @@ public partial class MainWindow
             if (job != null && job.Result != PasteKind.NotFolder)
                 job.Result = e is PasteSpace ? PasteKind.NoSpace : failure;
             if (tree && e is OperationCanceledException && !token.IsCancellationRequested) sending.Interrupted = true;
-            if (call == current && window != null && job == null)
+            if (HasCall(current) && window != null && job == null)
             {
                 window.PasteStatus(e is PasteError ? e.Message :
                     e is PasteChanged ? "來源或續傳內容已變更，請重新複製。" :
@@ -479,7 +479,7 @@ public partial class MainWindow
         }
         finally
         {
-            if (!completed && call == current && current.Ready && CanUseDesktop && epoch == current.RouteEpoch)
+            if (!completed && HasCall(current) && current.Ready && CanUseDesktopFor(current) && epoch == current.RouteEpoch)
             {
                 if (sending.Interrupted && started)
                     _ = SendInputPacket(current, PasteWire.Message(PasteKind.Interrupted, sending.Id));
@@ -530,7 +530,7 @@ public partial class MainWindow
     private bool ReceivePaste(Call current, byte[] packet, bool direct)
     {
         if (packet.Length == 0 || packet[0] != PasteWire.Marker) return false;
-        if (!current.Modern || current.ViewOnly || !current.Ready || call != current) return true;
+        if (!current.Modern || current.ViewOnly || !current.Ready || !HasCall(current)) return true;
         // As with video, the capability reply is always on the signaling channel.
         if (current.Viewer && current.PasteOffered && !direct && packet is [PasteWire.Marker, (byte)PasteKind.Ready])
         {
@@ -674,7 +674,7 @@ public partial class MainWindow
         {
             active.Interrupted = kind == PasteKind.Interrupted;
             DiscardIncoming(current);
-            current.ViewerWindow?.PasteStatus("傳輸已中斷，請重新複製同一批內容以續傳。");
+            current.ViewerPane?.PasteStatus("傳輸已中斷，請重新複製同一批內容以續傳。");
             return true;
         }
         if (current.Viewer && active.Destination == null && active.Sequence != PasteBoard.Sequence)
@@ -719,7 +719,7 @@ public partial class MainWindow
                         receiver.Destination != null ? "無法儲存，請檢查目的地與寫入權限，再重新複製。" :
                         "未取代本機剪貼簿，請檢查磁碟空間或重新複製。");
                 }
-                if (call == current && current.Ready && CanUseDesktop)
+                if (HasCall(current) && current.Ready && CanUseDesktopFor(current))
                     _ = SendInputPacket(current, PasteWire.Message(result, receiver.Id));
             }
         }
@@ -770,7 +770,7 @@ public partial class MainWindow
                                 if (current.Receiving != receiver || !CanReceivePaste(current))
                                     throw new OperationCanceledException();
                                 receiver.Meter.Resume(offset);
-                                if (offset > 0) current.ViewerWindow?.PasteStatus("正在核對續傳檔案…", true);
+                                if (offset > 0) current.ViewerPane?.PasteStatus("正在核對續傳檔案…", true);
                                 _ = SendInputPacket(current, reply);
                             }, DispatcherPriority.Normal, token);
                             tree.Restore(offset, token);

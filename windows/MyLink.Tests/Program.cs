@@ -38,6 +38,7 @@ internal static partial class Program
                 else if (args is ["--groups"]) await TestGroups();
                 else if (args is ["--list"]) TransferLayout();
                 else if (args is ["--ip"]) await IpDirect();
+                else if (args is ["--multitab"]) await MultiTab();
                 else if (args is ["--large-paste"]) await IpDirect(largePaste:true);
                 else if (args is ["--rename-cloud"]) await RenameCloud();
                 else if (args is ["--receiver", var receiver]) await VerifyReceiver(int.Parse(receiver));

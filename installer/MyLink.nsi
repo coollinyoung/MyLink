@@ -191,14 +191,14 @@ SectionEnd
 Section -Finish
   SetOutPath "$INSTDIR"
   ; Keep the wizard's removal manifest once it understands Program Files + service cleanup.
-  ; v0.2.63 is the first compatible uninstaller (63 << 16 = 4128768).
+  ; v0.2.64 is the first compatible uninstaller (64 << 16 = 4194304).
   StrCpy $0 0
   StrCpy $1 0
   GetDLLVersion "$INSTDIR\Uninstall-MyLink.exe" $0 $1
   ${If} $KeepWizard != "1"
   ${OrIf} $RemoveWizard == "1"
   ${OrIf} $0 < 2
-  ${OrIf} $1 < 4128768
+  ${OrIf} $1 < 4194304
     WriteUninstaller "$INSTDIR\Uninstall-MyLink.exe"
   ${EndIf}
   !insertmacro DesktopLocation
@@ -309,9 +309,10 @@ Function .onInit
     ${If} ${FileExists} "$INSTDIR\Deploy\setup\authorization.mjs"
     ${AndIf} ${FileExists} "$INSTDIR\Deploy\worker\relay.ts"
     ${AndIf} ${FileExists} "$INSTDIR\Deploy\setup\readonly-work.marker"
+    ${AndIf} ${FileExists} "$INSTDIR\Deploy\setup\multi-viewer.marker"
       StrCpy $KeepWizard "1"
     ${Else}
-      ; Upgrade installed wizards to the APAC unified Worker and read-only Program Files support.
+      ; Upgrade installed wizards to the APAC multi-viewer Worker and read-only Program Files support.
       StrCpy $PrepareWizard "1"
     ${EndIf}
   ${EndIf}
