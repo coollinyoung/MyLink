@@ -42,7 +42,7 @@ internal static partial class Program
             if (inTray)
             {
                 view.LaunchSettings.SetMinimize(true);
-                view.PrepareLaunch(false);
+                view.PrepareLaunch(false, startupLaunch: true);
                 view.LaunchSettings.SetMinimize(false);
             }
             view.Show();

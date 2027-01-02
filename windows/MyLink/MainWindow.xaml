@@ -1294,8 +1294,8 @@
                       <CheckBox x:Name="AutoStart" Content="登入 Windows 時自動啟動" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="只套用到目前帳戶。若 Windows 已停用，請到「設定 → 應用程式 → 啟動」開啟。"/>
                       <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,11,0,10"/>
-                      <CheckBox x:Name="StartInTray" Content="啟動時縮小至通知區" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
-                      <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="手動開啟也適用。按通知區圖示或再次開啟 MyLink 即可還原。"/>
+                      <CheckBox x:Name="StartInTray" Content="開機啟動時縮小至通知區" Click="ChangeLaunchSetting" Style="{StaticResource Switch}"/>
+                      <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="僅套用於登入 Windows 自動啟動；從桌面圖示手動開啟時會保持顯示視窗。"/>
                       <TextBlock x:Name="LaunchNotice" Visibility="Collapsed" Foreground="{DynamicResource DangerFg}" FontSize="13" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                   </Border>

@@ -49,12 +49,14 @@ public partial class App : Application
     private RegisteredWaitHandle? listener;
     internal static bool OpenSetup { get; private set; }
     internal static bool ShowDashboard { get; private set; }
+    internal static bool StartupLaunch { get; private set; }
     internal static bool ServiceUiLaunch { get; private set; }
     internal static bool RestoreOnRepeat(string[] args) => args is not [StartupSettings.Arguments] and not ["--service-ui"];
 
     protected override void OnStartup(StartupEventArgs e)
     {
         OpenSetup = e.Args is ["--setup"];
+        StartupLaunch = e.Args is [StartupSettings.Arguments];
         ServiceUiLaunch = e.Args is ["--service-ui"];
         ShowDashboard = OpenSetup || e.Args is ["--show"] or ["--check-package"];
         if (e.Args is ["--check-package"])

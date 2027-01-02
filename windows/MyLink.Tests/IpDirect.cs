@@ -66,7 +66,7 @@ internal static partial class Program
             if (tray)
             {
                 view.LaunchSettings.SetMinimize(true);
-                view.PrepareLaunch(false);
+                view.PrepareLaunch(false, startupLaunch: true);
             }
             view.Show();
             await view.Start(quickStart:restart);

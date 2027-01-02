@@ -9,11 +9,12 @@ public partial class MainWindow
     private bool launchToTray, shortcutAvailable;
     private bool initialActivation, initialTaskbar;
 
-    // Let WPF create and load the real dashboard so all three listeners follow
-    // the same lifecycle as a manual launch. Avoid taking focus at sign-in.
-    internal void PrepareLaunch(bool setup)
+    // Only minimize to tray automatically on Windows sign-in autostart (--startup)
+    // when the user enabled StartInTray, or during silent service handoff (--service-ui).
+    // Manual launches (e.g., double-clicking the desktop shortcut) always stay visible.
+    internal void PrepareLaunch(bool setup, bool startupLaunch = false)
     {
-        if (setup || (!LaunchSettings.Minimize && !App.ServiceUiLaunch)) return;
+        if (setup || !((startupLaunch && LaunchSettings.Minimize) || App.ServiceUiLaunch)) return;
         launchToTray = true;
         initialActivation = ShowActivated;
         initialTaskbar = ShowInTaskbar;

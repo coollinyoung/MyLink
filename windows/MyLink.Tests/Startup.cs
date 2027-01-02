@@ -15,14 +15,14 @@ internal static partial class Program
             var exe = Path.Combine(dir.FullName, "MyLink 測試.exe");
             File.Copy(typeof(Program).Assembly.Location, exe);
             StartupSettings Reopen() => new(folder, exe, dir.FullName);
-            MainWindow Launch(bool setup = false)
+            MainWindow Launch(bool setup = false, bool startupLaunch = false)
             {
                 var view = new MainWindow(profile, _ => throw new Exception("Unexpected network"))
                 {
                     LaunchSettings = Reopen(), LocalNetworks = () => [], ShowActivated = false, ShowInTaskbar = false,
                     WindowStartupLocation = WindowStartupLocation.Manual, Left = -18000, Top = -18000
                 };
-                view.PrepareLaunch(setup);
+                view.PrepareLaunch(setup, startupLaunch);
                 view.Loaded += First;
                 void First(object sender, RoutedEventArgs e)
                 {
@@ -66,7 +66,14 @@ internal static partial class Program
             Expect(window.IsVisible && Reopen().Minimize, "Should apply on next launch");
             Preview(window, "windows-startup");
             window.Close();
-            window = Launch();
+            // Manual desktop shortcut launch must stay visible on screen even when StartInTray is enabled
+            window = Launch(setup: false, startupLaunch: false);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Expect(window.IsVisible && !window.InTray && window.WindowState == WindowState.Normal,
+                "Manual desktop launch should stay visible instead of hiding to tray");
+            window.Close();
+            // Windows login autostart (--startup) with StartInTray enabled starts in tray
+            window = Launch(setup: false, startupLaunch: true);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Expect(window.InTray && !window.IsVisible && window.IsLoaded && window.AssistPage.Visibility == Visibility.Visible,
                 $"Not ready in tray: {window.InTray}, {window.IsVisible}, {window.IsLoaded}");
