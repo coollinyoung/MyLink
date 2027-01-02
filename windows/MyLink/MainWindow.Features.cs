@@ -7,7 +7,10 @@ namespace MyLink;
 public partial class MainWindow
 {
     private ConnectionFeatures Features => QuickIdentity.Features;
-    private bool idEnabled = true, ipEnabled, savingIp, featuresReady;
+    private bool idEnabled = true, ipEnabled, privateAssistEnabled = true, savingIp, featuresReady;
+    private bool UsingPrivateAssist => AssistUri == AssistConnection.Center && target != null &&
+        service?.SupportsPrivateAssist == true && privateAssistEnabled;
+    internal Uri ActiveAssistUri() => UsingPrivateAssist ? service.PrivateAssistUri : AssistUri;
     private bool MenuOpen => FeatureMenu.Visibility == Visibility.Visible;
     private bool ConnectionPage => DevicesPage.Visibility == Visibility.Visible ||
         WelcomePage.Visibility == Visibility.Visible || AddressPage.Visibility == Visibility.Visible;
@@ -29,6 +32,7 @@ public partial class MainWindow
             featuresReady = true;
             idEnabled = s.Id;
             ipEnabled = s.Ip;
+            privateAssistEnabled = s.PrivateAssist;
             ipRefresh.Tick += (_, _) => RefreshListeners();
             RefreshListeners();
         }
@@ -66,7 +70,14 @@ public partial class MainWindow
         };
         System.Windows.Automation.AutomationProperties.SetName(AssistInput, DialLabel.Text);
         bool receiving = CanAssist && !QuickIdentity.Paused;
-        AssistState.Text = !CanAssist ? "●  ID 連線中…" : !receiving ? "●  ID 已連線 · 暫停接收" : "●  ID 已連線";
+        string? assistColo = ServiceBridgeConnected ? serviceLiveStatus?.Colo : assist?.Colo;
+        string assistTag = UsingPrivateAssist
+            ? (string.IsNullOrWhiteSpace(assistColo) ? "亞太專屬" : $"亞太專屬 · {assistColo}")
+            : (string.IsNullOrWhiteSpace(assistColo) ? "" : assistColo);
+        AssistState.Text = !CanAssist ? "●  ID 連線中…"
+            : !receiving ? "●  ID 已連線 · 暫停接收"
+            : string.IsNullOrEmpty(assistTag) ? "●  ID 已連線"
+            : $"●  ID 已連線 · {assistTag}";
         AssistState.Foreground = (System.Windows.Media.Brush)Resources[receiving ? "SideOnline" : "SideMuted"];
         var address = AssistInput.Text.Trim();
         DialAssist.IsEnabled = free && (NumberInput(address) ? CanAssist :
@@ -140,6 +151,19 @@ public partial class MainWindow
         bool canEditSafety = !savingIp && !editing && !generatingCode && call == null;
         IdFeature.IsChecked = idEnabled;
         IpFeature.IsChecked = ipEnabled;
+        bool hasPrivateAssist = idEnabled && AssistUri == AssistConnection.Center && target != null && service?.SupportsPrivateAssist == true;
+        PrivateAssistPanel.Visibility = VisibleIf(hasPrivateAssist);
+        if (hasPrivateAssist)
+        {
+            PrivateAssistFeature.IsChecked = privateAssistEnabled;
+            PrivateAssistFeature.IsEnabled = !savingIp && !editing && call == null && invitation == null;
+            string? colo = ServiceBridgeConnected ? serviceLiveStatus?.Colo : (assist?.Colo ?? service?.Colo);
+            PrivateAssistInfo.Text = privateAssistEnabled
+                ? (string.IsNullOrWhiteSpace(colo)
+                    ? "已啟用個人雲專屬亞太 ID 中心，享有低延遲與 900 KiB 高速單幀中繼。切換中心會配發新的 9 位數 ID。"
+                    : $"已啟用個人雲專屬亞太 ID 中心（節點：{colo}），享有低延遲與 900 KiB 高速單幀中繼。切換中心會配發新的 9 位數 ID。")
+                : "目前使用官方公開 ID 中心。開啟後將自動改用你的個人雲亞太 ID 中心（更快、獨立專屬）。";
+        }
         ReceiveIp.IsChecked = r != null;
         ListenerInfo.Visibility = VisibleIf(!editing);
         IdFeature.IsEnabled = !savingIp && !editing && call == null;
@@ -183,6 +207,20 @@ public partial class MainWindow
         ClearDial();
         RefreshListeners();
         ShowMode();
+    }
+
+    private void PrivateAssistClick(object sender, RoutedEventArgs e)
+    {
+        if (savingIp || !MenuOpen || ipDial != null || invitation != null || call != null)
+        {
+            RefreshFeatures();
+            return;
+        }
+        bool enabled = PrivateAssistFeature.IsChecked == true;
+        if (!SaveFeatures(Features.Value with { PrivateAssist = enabled })) return;
+        privateAssistEnabled = enabled;
+        ReconcileAssistCenter(explicitChange: true);
+        RefreshFeatures();
     }
 
     private bool SaveFeatures(FeatureState state)

@@ -11,7 +11,7 @@ namespace MyLink;
 
 public partial class MainWindow
 {
-    private sealed record DesktopSignal(string Type, Guid Id, Guid? Peer, string? Key, int? IdleMinutes);
+    private sealed record DesktopSignal(string Type, Guid Id, Guid? Peer, string? Key, int? IdleMinutes, string? RelayToken = null);
 
     private sealed class Call(Guid instance, Guid id, Device peer, bool viewer,
         DesktopCipher? assistCipher, bool viewOnly)
@@ -86,7 +86,11 @@ public partial class MainWindow
         public readonly Queue<byte[]> PendingRelay = new();
         public bool RelayOffered, RelayReady;
         public bool SettingsOffered, SettingsReady, SizeOffered, SizeReady, DisableHevc;
-        public bool FastOffered, FastReady, ArbitrarySizeReady, NeedsSharpRefresh;
+        public bool FastOffered, FastReady, ArbitrarySizeReady, NeedsSharpRefresh, LargeRelayReady;
+        public int RelayChunk => LargeRelayReady ? RelayVideo.LargeChunk : RelayVideo.Chunk;
+        public PersonalService.DedicatedRelay? DedicatedRelay;
+        public CancellationTokenSource? RelayConnectCts;
+        public int? PendingIdleMinutes;
         public int DecodeLimit = 3840;
         public int DirectDepth => SizeReady ? 3 : 2;
         public VideoSettings? Settings;
@@ -399,6 +403,11 @@ public partial class MainWindow
         SystemEvents.SessionSwitch -= DesktopSessionChanged;
         SystemEvents.PowerModeChanged -= DesktopPowerChanged;
         current.Lan?.Dispose();
+        current.RelayConnectCts?.Cancel();
+        current.RelayConnectCts?.Dispose();
+        current.RelayConnectCts = null;
+        current.DedicatedRelay?.Dispose();
+        current.DedicatedRelay = null;
         current.Wake?.TrySetResult();
         current.Surface?.Release();
         if (current.Surface is IDisposable resources)
@@ -474,6 +483,8 @@ public partial class MainWindow
                 if (ServiceBridgeConnected) await serviceBridge!.SendAssistBinaryAsync(packet);
                 else await assist!.Send(packet, true);
             }
+            else if (current.DedicatedRelay is { Connected: true } dedicated)
+                await dedicated.Send(packet);
             else await service.DesktopSend(target!, packet, true);
         }
         catch { if (call == current) EndDesktop(message: "無法傳送資料，已停止遠端控制。"); }
@@ -501,8 +512,19 @@ public partial class MainWindow
         {
             if (binary)
             {
-                if (call is { Ready: true } active && CanUseDesktop)
-                    ReceiveRelay(active, active.Cipher.Open(data));
+                if (call is { Quick: false, Ip: null } active && CanUseDesktop)
+                {
+                    if (!active.Ready && active.RelayConnectCts != null)
+                    {
+                        // Peer (e.g. older v0.2.60) started streaming on /api/live immediately; cancel RelayRoom wait.
+                        active.RelayConnectCts.Cancel();
+                        active.RelayConnectCts.Dispose();
+                        active.RelayConnectCts = null;
+                        ReadyDesktop(active, active.PendingIdleMinutes);
+                    }
+                    if (active.Ready)
+                        ReceiveRelay(active, active.Cipher.Open(data));
+                }
                 return;
             }
             var msg = JsonSerializer.Deserialize<DesktopSignal>(data.AsSpan(5), JsonSerializerOptions.Web);
@@ -541,10 +563,73 @@ public partial class MainWindow
             }
             if (!CanUseDesktop || current.Ready || current.Peer.Id != msg.Peer) throw new InvalidDataException();
             if (current.Viewer) current.Cipher.Connect(msg.Key!);
-            ReadyDesktop(current,msg.IdleMinutes);
+            if (service.SupportsDedicatedRelay && !string.IsNullOrEmpty(msg.RelayToken))
+                _ = ConnectDedicatedRelay(current, msg.IdleMinutes, msg.RelayToken);
+            else
+                ReadyDesktop(current, msg.IdleMinutes);
         }
         catch { EndDesktop(message: "無法建立有效的遠端連線，已停止控制。"); }
     }
+
+    private async Task ConnectDedicatedRelay(Call current, int? idleMinutes, string token)
+    {
+        current.PendingIdleMinutes = idleMinutes;
+        var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1500));
+        current.RelayConnectCts = cts;
+        PersonalService.DedicatedRelay? relay = null;
+        try
+        {
+            relay = await service.OpenRelay(current.Id, current.Viewer, token, cts.Token);
+        }
+        catch
+        {
+            relay?.Dispose();
+            relay = null;
+        }
+        finally
+        {
+            if (ReferenceEquals(current.RelayConnectCts, cts)) current.RelayConnectCts = null;
+            cts.Dispose();
+        }
+        if (call != current || current.Ready || !CanUseDesktop)
+        {
+            relay?.Dispose();
+            return;
+        }
+        if (relay != null)
+        {
+            current.DedicatedRelay = relay;
+            ReadyDesktop(current, idleMinutes);
+            if (call != current) { relay.Dispose(); return; }
+            relay.StartReading(
+                packet => Dispatcher.InvokeAsync(() =>
+                {
+                    if (call == current && ReferenceEquals(current.DedicatedRelay, relay) && current.Ready && CanUseDesktop)
+                    {
+                        try { ReceiveRelay(current, current.Cipher.Open(packet)); }
+                        catch { EndDesktop(message: "無法驗證遠端資料，已停止控制。"); }
+                    }
+                }),
+                () => Dispatcher.InvokeAsync(() =>
+                {
+                    if (call == current && ReferenceEquals(current.DedicatedRelay, relay))
+                        EndDesktop(message: "專屬中繼連線已中斷。", outcome: LostLink);
+                }));
+        }
+        else
+        {
+            ReadyDesktop(current, idleMinutes);
+        }
+    }
+
+    private bool SupportsLargeRelay(Call current) => current.Ip == null && (current.Quick || current.ServiceBridge
+        ? (ServiceBridgeConnected ? (serviceLiveStatus?.MaxBytes ?? 0) : (assist?.MaxBytes ?? 0)) >= 900 * 1024
+        : service?.RelayMaxBytes >= 900 * 1024);
+
+    private string? ActiveRelayColo(Call current) => current.Ip != null ? null
+        : (current.Quick || current.ServiceBridge
+            ? (ServiceBridgeConnected ? serviceLiveStatus?.Colo : assist?.Colo)
+            : service?.Colo);
 
     private void ReadyDesktop(Call current, int? minutes)
     {
@@ -566,7 +651,7 @@ public partial class MainWindow
         }
         if (current.Viewer)
         {
-            current.Window.SetPath(false, checking: true);
+            current.Window.SetPath(false, checking: true, colo: ActiveRelayColo(current), dedicatedRelay: current.DedicatedRelay != null);
             current.Requested.Enqueue(Environment.TickCount64);
             _ = SendPacket(current, DesktopInput.Negotiate.Encode());
         }
@@ -661,6 +746,16 @@ public partial class MainWindow
             }
             if ((fastCaps & 16) != 0)
                 current.ArbitrarySizeReady = true;
+            if ((fastCaps & 32) != 0 && !current.Direct && SupportsLargeRelay(current))
+            {
+                current.LargeRelayReady = true;
+                _ = SendPacket(current, [DesktopLan.LargeRelay]);
+            }
+            return;
+        }
+        if (!current.Viewer && current.FastReady && !current.Direct && data is [DesktopLan.LargeRelay])
+        {
+            if (SupportsLargeRelay(current)) current.LargeRelayReady = true;
             return;
         }
         if (current.Viewer && current.PolicyOffered && !current.PeerPolicy && data is [PolicyReply, var flags] && flags <= 31)
@@ -791,7 +886,7 @@ public partial class MainWindow
         if (current.PendingRelay.Count >= current.Requested.Count) throw new InvalidDataException();
         if (current.RelayReady)
         {
-            if (current.Relay.Assemble(data) is not { } frame) return;
+            if (current.Relay.Assemble(data, current.RelayChunk) is not { } frame) return;
             data = frame;
         }
         if (!current.DecodingRelay) _ = DisplayRelay(current, data);
@@ -1022,7 +1117,7 @@ public partial class MainWindow
         if (!peerRequested) _ = SendPacket(current, [DesktopLan.Back]);
         if (current.Viewer)
         {
-            current.Window.SetPath(false);
+            current.Window.SetPath(false, colo: ActiveRelayColo(current), dedicatedRelay: current.DedicatedRelay != null);
             current.Window.ReportRoute(RouteStatus.Lost);
             current.Requested.Clear();
             RequestFrame(current);
@@ -1371,7 +1466,8 @@ public partial class MainWindow
             current.PeerPolicy = true;
             if (!current.ViewOnly) current.KeyboardOptions = true;
             if (!current.Direct) current.RelayReady = true;
-            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8 | 16);
+            bool canLarge = !current.Direct && SupportsLargeRelay(current);
+            byte capFlags = (byte)((current.KeyboardOptions ? 1 : 0) | (current.RelayReady ? 2 : 0) | 4 | 8 | 16 | (canLarge ? 32 : 0));
             _ = SendPacket(current, [DesktopLan.FastReady, current.Permissions.Flags, capFlags]);
             if (!current.Direct && current.LastRoute is { } reason)
                 _ = SendPacket(current, [DesktopLan.RouteReport, (byte)reason]);
@@ -1511,11 +1607,12 @@ public partial class MainWindow
     private async Task SendRelayFrame(Call current, byte[] frame)
     {
         long start = Stopwatch.GetTimestamp();
-        if (frame.Length <= RelayVideo.Chunk) await SendPacket(current, frame);
+        int chunk = current.RelayChunk;
+        if (frame.Length <= chunk) await SendPacket(current, frame);
         else
         {
             if (!current.RelayReady) throw new InvalidDataException();
-            foreach (var part in RelayVideo.Split(frame))
+            foreach (var part in RelayVideo.Split(frame, chunk))
             {
                 if (call != current || current.Direct) return;
                 await SendPacket(current, part);

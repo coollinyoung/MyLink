@@ -17,17 +17,19 @@ internal sealed class AssistIdentity(string path)
     internal static AssistIdentity Default => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyLink", "Client", "assist.dat"));
     private sealed record State(string Secret, string? Number, bool Paused, string[] Blocked,
-        AccessVerifier? Credential = null, int Failures = 0, long LockedUntil = 0, bool PreferQuick = false);
+        AccessVerifier? Credential = null, int Failures = 0, long LockedUntil = 0, bool PreferQuick = false,
+        string? Center = null);
     private readonly bool memoryOnly;
-    internal static AssistIdentity FromService(string secret, string? number)
+    internal static AssistIdentity FromService(string secret, string? number, string? center = null)
     {
         var id = new AssistIdentity("", true);
-        id.state = new State(secret, number, false, []);
+        id.state = new State(secret, number, false, [], Center: center);
         return id;
     }
     private AssistIdentity(string path, bool memoryOnly) : this(path) => this.memoryOnly = memoryOnly;
     private State? state;
     internal string? Number => state?.Number;
+    internal string? Center => state?.Center;
     internal bool Paused => state?.Paused == true;
     internal AccessVerifier? Credential => state?.Credential;
     internal bool PreferQuick => Credential != null && state!.PreferQuick;
@@ -80,10 +82,30 @@ internal sealed class AssistIdentity(string path)
         }
         return state!.Secret;
     }
-    internal void Bind(string? number)
+    internal bool Bind(string? number, Uri? center = null)
     {
-        if (!Valid(number) || (Number != null && Number != number)) throw new InvalidDataException();
-        if (Number == null) Write(state! with { Number = number });
+        if (!Valid(number)) throw new InvalidDataException();
+        string? nextCenter = center?.AbsoluteUri;
+        string currentCenter = state!.Center ?? AssistConnection.Center.AbsoluteUri;
+        bool switchingCenter = nextCenter != null &&
+            !string.Equals(currentCenter, nextCenter, StringComparison.OrdinalIgnoreCase);
+        if (Number != null && Number != number)
+        {
+            if (!switchingCenter) throw new InvalidDataException();
+            Write(state with
+            {
+                Number = number,
+                Center = nextCenter,
+                Credential = null,
+                Failures = 0,
+                LockedUntil = 0,
+                PreferQuick = false
+            });
+            return true;
+        }
+        if (Number == null || (nextCenter != null && !string.Equals(state.Center, nextCenter, StringComparison.OrdinalIgnoreCase)))
+            Write(state with { Number = number, Center = nextCenter ?? state.Center });
+        return false;
     }
     internal void Pause(bool pause) => Write(state! with { Paused = pause });
     internal void Block(string number) =>
@@ -113,12 +135,25 @@ internal sealed class AssistIdentity(string path)
 
 internal sealed record AssistEvent(string Type, Guid Id = default, string? Number = null, string? Peer = null,
     string? Key = null, Guid? Ticket = null, bool? Control = null, bool Access = false,
-    string? Salt = null, string? Exchange = null, string? Proof = null);
+    string? Salt = null, string? Exchange = null, string? Proof = null,
+    string? Colo = null, int MaxBytes = 0);
 
 internal sealed class AssistConnection : IDisposable
 {
     internal static readonly Uri Center = new("wss://mylink-assist.ilovecoollin.workers.dev/v1/live");
     internal static readonly Guid Protocol = new("818f86d1-76c9-4097-b950-081f89a71cf0");
+
+    internal static bool ValidCenter(Uri? uri)
+    {
+        if (uri == null) return false;
+        if (uri == Center || (uri.Scheme == "ws" && uri.IsLoopback)) return true;
+        if (uri.Scheme != "wss" || !string.Equals(uri.AbsolutePath, "/v1/live", StringComparison.Ordinal) ||
+            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) || !uri.IsDefaultPort)
+            return false;
+        try { Profile.Parse("https://" + uri.Host); return true; }
+        catch { return false; }
+    }
+
     private static readonly HttpMessageInvoker Transport = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -133,12 +168,15 @@ internal sealed class AssistConnection : IDisposable
     private bool disposed;
     public bool Connected => !disposed && socket.State == WebSocketState.Open;
     public bool SupportsAccess { get; private set; }
+    public string? Colo { get; private set; }
+    public int MaxBytes { get; private set; } = 262144;
+    public bool NumberRebound { get; private set; }
 
     // Personal mode only needs the ID. Closing immediately after hello never
     // handles invitations, enables password access or changes the chosen mode.
     internal async Task Register(Uri uri, AssistIdentity identity, CancellationToken ct)
     {
-        if (uri != Center && !(uri.Scheme == "ws" && uri.IsLoopback)) throw new InvalidDataException();
+        if (!ValidCenter(uri)) throw new InvalidDataException();
         socket.Options.SetBuffer(64 * 1024, 64 * 1024);
         socket.Options.SetRequestHeader("Authorization", "Bearer " + identity.Load());
         socket.Options.SetRequestHeader("X-MyLink-Access", "srp1");
@@ -149,8 +187,10 @@ internal sealed class AssistConnection : IDisposable
         var hello = await Receive(deadline.Token);
         if (disposed) return;
         if (hello.Binary || Parse(hello.Bytes) is not { Type: "hello" } welcome) throw new InvalidDataException();
-        identity.Bind(welcome.Number);
+        NumberRebound = identity.Bind(welcome.Number, uri);
         SupportsAccess = welcome.Access;
+        Colo = string.IsNullOrWhiteSpace(welcome.Colo) ? null : welcome.Colo.Trim();
+        MaxBytes = welcome.MaxBytes is >= 262144 and <= 1024 * 1024 ? welcome.MaxBytes : 262144;
     }
 
     public async Task Run(Uri uri, AssistIdentity identity, Action online, Action<AssistEvent> signal,
@@ -194,7 +234,7 @@ internal sealed class AssistConnection : IDisposable
         limit.CancelAfter(TimeSpan.FromSeconds(78));
         var part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), limit.Token);
         bool binary = part.MessageType == WebSocketMessageType.Binary;
-        int max = binary ? 262144 : 1024;
+        int max = binary ? 1024 * 1024 : 1024;
         if (part.MessageType == WebSocketMessageType.Close || part.Count > max) throw new WebSocketException();
         if (part.EndOfMessage)
             return (receiveBuffer.AsSpan(0, part.Count).ToArray(), binary);
@@ -205,7 +245,7 @@ internal sealed class AssistConnection : IDisposable
             part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), limit.Token);
             binary = part.MessageType == WebSocketMessageType.Binary;
             if (part.MessageType == WebSocketMessageType.Close ||
-                message.Length + part.Count > (binary ? 262144 : 1024)) throw new WebSocketException();
+                message.Length + part.Count > (binary ? 1024 * 1024 : 1024)) throw new WebSocketException();
             message.Write(receiveBuffer, 0, part.Count);
             if (part.EndOfMessage) return (message.ToArray(), binary);
         }

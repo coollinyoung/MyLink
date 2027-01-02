@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace MyLink;
 
-internal sealed record ServiceInfo(string Product, int Protocol, Guid Instance, bool? Registration, int Collaboration = 0, bool EmailLogin = false, int Quality = 0, bool LiveRename = false, bool NameEvents = false, int DeviceControl = 0, int DeviceNumbers = 0);
+internal sealed record ServiceInfo(string Product, int Protocol, Guid Instance, bool? Registration, int Collaboration = 0, bool EmailLogin = false, int Quality = 0, bool LiveRename = false, bool NameEvents = false, int DeviceControl = 0, int DeviceNumbers = 0, int Relay = 0, int RelayMaxBytes = 0, int PrivateAssist = 0, string? Colo = null);
 internal sealed record Device(Guid Id, string Name, string Kind, long LastSeen, bool Online, bool Owner, int? Kbps = null, long NameRevision = 0, bool DeviceControl = false, bool DesktopEnrolled = false, string? AssistId = null);
 internal sealed record DirectoryState(string Workspace, Guid Current, bool Owner, Device[] Devices, string? LoginKey);
 internal sealed record Pairing(string Code, long Expires);
@@ -105,6 +105,15 @@ internal sealed partial class PersonalService(Uri origin)
 
     public bool SupportsDesktop { get; private set; }
     public bool SupportsDeviceNumbers { get; private set; }
+    public bool SupportsDedicatedRelay { get; private set; }
+    public int RelayMaxBytes { get; private set; } = 262144;
+    public bool SupportsPrivateAssist { get; private set; }
+    public string? Colo { get; private set; }
+    public Uri PrivateAssistUri => new UriBuilder(origin)
+    {
+        Scheme = origin.Scheme == "https" ? "wss" : "ws",
+        Path = "/v1/live"
+    }.Uri;
 
     public async Task<ServiceInfo> Inspect(Profile? expected = null, CancellationToken ct = default)
     {
@@ -118,6 +127,10 @@ internal sealed partial class PersonalService(Uri origin)
             throw new ClientError("這個網址的服務已更換，未傳送登入資料。請向部署者確認後重新設定。");
         SupportsDesktop = info.DeviceControl == 1;
         SupportsDeviceNumbers = info.DeviceNumbers == 1;
+        SupportsDedicatedRelay = info.Relay == 1;
+        RelayMaxBytes = info.RelayMaxBytes is >= 262144 and <= 1024 * 1024 ? info.RelayMaxBytes : 262144;
+        SupportsPrivateAssist = info.PrivateAssist == 1;
+        Colo = string.IsNullOrWhiteSpace(info.Colo) ? null : info.Colo.Trim();
         supportsSpeed = info.Quality == 1;
         supportsLiveRename = info.LiveRename;
         supportsNameEvents = info.NameEvents;

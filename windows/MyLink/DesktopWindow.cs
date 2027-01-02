@@ -676,13 +676,17 @@ internal sealed partial class DesktopWindow : Window
     internal void NotifyVideo(byte[] packet, DesktopVideo decoder) => VideoPresented?.Invoke(packet, decoder, lastDecode, lastCopy);
 
     private string path = "";
-    internal void SetPath(bool direct, DesktopLan.Route route = default, bool checking = false, bool ip = false)
+    internal void SetPath(bool direct, DesktopLan.Route route = default, bool checking = false, bool ip = false,
+        string? colo = null, bool dedicatedRelay = false)
     {
         Direct = direct;
         ClearTimings();
         timings.Text = "";
         hardware = false;
-        path = ip ? (route.Routed ? "跨子網 IP 直連" : "IP 直連") : !direct ? "雲端中繼" : route.Routed ? "跨子網直連" : "區網直連";
+        string relayLabel = dedicatedRelay
+            ? (string.IsNullOrWhiteSpace(colo) ? "專屬高速中繼" : $"專屬高速中繼（{colo}）")
+            : (string.IsNullOrWhiteSpace(colo) ? "雲端中繼" : $"雲端中繼（{colo}）");
+        path = ip ? (route.Routed ? "跨子網 IP 直連" : "IP 直連") : !direct ? relayLabel : route.Routed ? "跨子網直連" : "區網直連";
         summary.Text = checking ? "連線中" : path;
         ReportRoute(direct ? RouteStatus.Connected : RouteStatus.Checking);
         receivedBytes = lastMove = 0;

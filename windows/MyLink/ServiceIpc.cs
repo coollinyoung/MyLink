@@ -47,7 +47,10 @@ internal sealed record ServiceLiveStatus(
     string CloudflareTrustNote,
     bool SasAllowed,
     string ConsoleDesktop,
-    string LastEvent = "");
+    string LastEvent = "",
+    string? Colo = null,
+    int MaxBytes = 0,
+    string? AssistCenter = null);
 
 internal sealed record ServiceConfigUpdate(
     bool? Paused = null,
@@ -58,7 +61,9 @@ internal sealed record ServiceConfigUpdate(
     CloudflareTrustConfig? Cloudflare = null,
     bool ClearCloudflare = false,
     string? AssistSecret = null,
-    string? AssistNumber = null);
+    string? AssistNumber = null,
+    string? AssistCenter = null,
+    bool ClearAssistCenter = false);
 
 internal sealed record BridgeCallBegin(
     Guid Id,

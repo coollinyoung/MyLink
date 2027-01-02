@@ -247,6 +247,8 @@ export function makeCloud({ invoke = cli, request = fetch, wait = pause, prebuil
             "PERSONAL_INSTANCE",
             "ACTIVATION_HASH",
             "REGISTRY",
+            "RELAY",
+            "ASSIST",
             "AUTH_LIMIT",
             "OWNER_MAIL",
             "LOGIN_EMAIL_HASH",

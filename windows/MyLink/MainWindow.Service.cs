@@ -65,11 +65,31 @@ public partial class MainWindow
     private void OnServiceStatusReceived(ServiceLiveStatus status)
     {
         serviceLiveStatus = status;
-        if (status.Number != null && QuickIdentity.Number == null)
+        Uri? centerUri = !string.IsNullOrWhiteSpace(status.AssistCenter) &&
+            Uri.TryCreate(status.AssistCenter, UriKind.Absolute, out var parsed)
+            ? parsed : null;
+        if (status.Number != null)
         {
-            try { QuickIdentity.Load(); QuickIdentity.Bind(status.Number); } catch { }
+            bool needsBind = QuickIdentity.Number == null ||
+                (centerUri != null && !string.Equals(QuickIdentity.Center ?? AssistConnection.Center.AbsoluteUri,
+                    centerUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase));
+            if (needsBind)
+            {
+                try
+                {
+                    QuickIdentity.Load();
+                    bool rebound = QuickIdentity.Bind(status.Number, centerUri);
+                    if (rebound)
+                        AssistInfo.Text = UsingPrivateAssist
+                            ? "已切換至個人雲專屬亞太 ID 中心並取得新裝置 ID；如需無人值守請重新設定密碼。"
+                            : "已切回預設 ID 中心並取得裝置 ID；如需無人值守請重新設定密碼。";
+                    if (target != null && service != null && synced)
+                        _ = service.ReportDeviceNumber(target, status.Number);
+                }
+                catch { }
+            }
         }
-        else if (status.Number == null)
+        else
         {
             try
             {
@@ -134,12 +154,24 @@ public partial class MainWindow
             EndDesktop(notify: false, message: ended.Reason, outcome: NormalEnd);
     }
 
-    internal void SyncServiceConfig(bool clearCredential = false)
+    internal void SyncServiceConfig(bool clearCredential = false, bool syncCenter = false)
     {
         if (!ServiceBridgeConnected || serviceBridge == null) return;
         try
         {
             string secret = QuickIdentity.Load();
+            string? center = null;
+            bool clearCenter = false;
+            if (syncCenter)
+            {
+                var desired = ActiveAssistUri();
+                if (desired == AssistConnection.Center) clearCenter = true;
+                else center = desired.AbsoluteUri;
+            }
+            else if (UsingPrivateAssist)
+            {
+                center = service.PrivateAssistUri.AbsoluteUri;
+            }
             var update = new ServiceConfigUpdate(
                 Paused: QuickIdentity.Paused,
                 Policy: Policy,
@@ -149,7 +181,9 @@ public partial class MainWindow
                 Cloudflare: null,
                 ClearCloudflare: false,
                 AssistSecret: secret,
-                AssistNumber: QuickIdentity.Number);
+                AssistNumber: QuickIdentity.Number,
+                AssistCenter: center,
+                ClearAssistCenter: clearCenter);
             _ = serviceBridge.SyncConfigAsync(update);
         }
         catch { }

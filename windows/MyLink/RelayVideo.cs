@@ -8,7 +8,7 @@ internal sealed class RelayVideo
 {
     internal const byte Ready = 0xF5, More = 0xF6, Last = 0xF7;
     internal const ushort Feedback = 0x4D57;
-    internal const int MaxRequests = 8, ExtendedLimit = 16, Levels = 6, Chunk = 255 * 1024;
+    internal const int MaxRequests = 8, ExtendedLimit = 16, Levels = 6, Chunk = 255 * 1024, LargeChunk = 896 * 1024;
     internal static readonly (int Fps, int Mbps)[] Profiles = [(60, 8), (45, 6), (30, 4), (30, 2), (20, 1)];
     internal const int Initial = 2;
     internal int Level { get; private set; } = Initial;
@@ -126,16 +126,16 @@ internal sealed class RelayVideo
         return depth = Math.Min(depth + 3, target);
     }
 
-    // The existing Worker accepts 256 KiB including the authenticated envelope.
+    // The legacy Worker accepts 256 KiB; APAC v0.2.61+ Workers accept 900 KiB.
     // Only oversized video access units need multiple independently sealed
     // messages. Audio/control packets may arrive between the fragments.
-    internal static IEnumerable<byte[]> Split(byte[] frame)
+    internal static IEnumerable<byte[]> Split(byte[] frame, int chunk = Chunk)
     {
-        if (frame.Length > DesktopVideo.Limit || !DesktopVideo.IsVideo(frame))
+        if (frame.Length > DesktopVideo.Limit || !DesktopVideo.IsVideo(frame) || chunk < Chunk || chunk > LargeChunk)
             throw new InvalidDataException();
-        for (int offset = 0; offset < frame.Length; offset += Chunk)
+        for (int offset = 0; offset < frame.Length; offset += chunk)
         {
-            int count = Math.Min(Chunk, frame.Length - offset);
+            int count = Math.Min(chunk, frame.Length - offset);
             var packet = new byte[count + 1];
             packet[0] = offset + count < frame.Length ? More : Last;
             Buffer.BlockCopy(frame, offset, packet, 1, count);
@@ -143,7 +143,7 @@ internal sealed class RelayVideo
         }
     }
 
-    internal byte[]? Assemble(byte[] packet)
+    internal byte[]? Assemble(byte[] packet, int maxChunk = Chunk)
     {
         if (packet[0] is not (More or Last))
         {
@@ -151,7 +151,9 @@ internal sealed class RelayVideo
             return packet;
         }
         bool last = packet[0] == Last;
-        if (packet.Length <= 1 || packet.Length > Chunk + 1 || (!last && packet.Length != Chunk + 1) ||
+        int limit = Math.Max(Chunk, maxChunk);
+        if (packet.Length <= 1 || packet.Length > limit + 1 ||
+            (!last && packet.Length != Chunk + 1 && packet.Length != limit + 1) ||
             (parts == null && (last || !DesktopVideo.IsVideo(packet.AsSpan(1)))) ||
             (parts?.Length ?? 0) + packet.Length - 1 > DesktopVideo.Limit)
             throw new InvalidDataException();

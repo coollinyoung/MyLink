@@ -39,6 +39,7 @@ public partial class MainWindow
     }
 
     internal Uri AssistUri { get; init; } = AssistConnection.Center;
+    private Uri? activeAssistUri;
     private AssistConnection? assist;
     private CancellationTokenSource? assistLoop;
     private Invitation? invitation;
@@ -132,11 +133,27 @@ public partial class MainWindow
         assist = null;
     }
 
+    private void ReconcileAssistCenter(bool explicitChange = false)
+    {
+        var desired = ActiveAssistUri();
+        if (ServiceBridgeConnected)
+        {
+            SyncServiceConfig(syncCenter: explicitChange || target != null);
+            return;
+        }
+        if (!idEnabled || assistLoop == null || activeAssistUri == desired || call != null || invitation != null)
+            return;
+        StopAssistService();
+        StartAssistService();
+    }
+
     private async Task WatchAssist(CancellationToken ct)
     {
         int delay = 2;
         while (!ct.IsCancellationRequested)
         {
+            var uri = ActiveAssistUri();
+            activeAssistUri = uri;
             using var link = new AssistConnection();
             assist = link;
             try
@@ -146,11 +163,17 @@ public partial class MainWindow
                 // unattended access. Migrate that decision once, atomically.
                 QuickIdentity.MigrateStandby();
                 RefreshAssist();
-                await link.Run(AssistUri, QuickIdentity, () => {
+                await link.Run(uri, QuickIdentity, () => {
                     if (ct.IsCancellationRequested || assist != link) return;
                     online = true;
                     delay = 2;
-                    if (!IpInput && ipDial == null && call?.Ip == null) AssistInfo.Text = "";
+                    if (link.NumberRebound)
+                        AssistInfo.Text = UsingPrivateAssist
+                            ? "已切換至個人雲專屬亞太 ID 中心並取得新裝置 ID；如需無人值守請重新設定密碼。"
+                            : "已切回預設 ID 中心並取得裝置 ID；如需無人值守請重新設定密碼。";
+                    else if (!IpInput && ipDial == null && call?.Ip == null) AssistInfo.Text = "";
+                    if (target != null && service != null && synced && QuickIdentity.Number != null)
+                        _ = service.ReportDeviceNumber(target, QuickIdentity.Number);
                     RefreshAssist();
                     if (directory != null && DevicesPage.IsVisible) RenderRows(directory.Devices);
                 }, msg => {

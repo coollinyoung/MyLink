@@ -6,12 +6,18 @@ internal static class ReleaseChangelog
 {
     internal static readonly ReleaseEntry[] Entries =
     [
+        new("v0.2.61", "一體化亞太專屬個人雲、獨立高速中繼與 900 KiB 單幀（方案 C-Full）",
+        [
+            "全面升級個人 Cloudflare Worker 為亞太區鎖定（locationHint: apac）一體化架構：管理名錄（Registry）、每場連線獨立高速影音中繼房（RelayRoom /api/relay）與內建亞太專屬 ID 中心（AssistHub /v1/live）全數整合於同一個免費版個人 Worker。",
+            "中繼影音通道升級為獨立 WebSocket 與 900 KiB 單幀上限，並於 Worker 端實作記憶體零配置熱路徑轉發，大幅降低雲端往返延遲並消除 2K/4K 關鍵幀切分卡頓；同時維持 100% 向下相容舊版用戶端。",
+            "Windows 用戶端與登入前系統服務（MyLinkService）連上新版個人雲後，自動無縫切換至專屬亞太 ID 中心（並可於功能開關自由切換），左側欄與遠端桌面工具列即時顯示 Cloudflare 邊緣節點（如 TPE、HKG、NRT）。"
+        ], Current: true),
         new("v0.2.60", "原生編解碼畫質大升級、全螢幕比例硬體編碼與虛擬私網自動直連（方案 A + B）",
         [
             "原生硬體編解碼引擎（VideoBridge）升級為 OPTIMAL_QUALITY 高品質縮放與 BT.709 Full Range（0–255）全色域、H.264 升 High Profile、GOP 放寬至 10 秒並設定峰值碼率上限，大幅減少每 2 秒關鍵幀抖動並顯著提升文字清晰度與色彩準確度。",
             "新增 MLV2 協議（向下相容舊版），解除 16:9 限制，讓 16:10、3:2、21:9、4:3 與 1366×768 螢幕全面啟用硬體 H.265/H.264；同時讓 DXGI 擷取模式接上 GPU 硬體編碼、1080p 以上啟用 D3DImage 零拷貝直繪、非整數縮放改用 Fant 濾波並支援靜止自動銳利補幀與 12ms 雲端滑鼠高頻回饋。",
             "自動直連與 IP 直連新增支援 Tailscale（100.64.0.0/10）、WireGuard、ZeroTier 等虛擬私網介面，跨地組網即可自動繞過雲端享受區網級流暢度。"
-        ], Current: true),
+        ]),
         new("v0.2.59", "雙擊桌面圖示啟動保持視窗顯示，不再自動縮到通知區",
         [
             "修正從桌面圖示或開始功能表點兩下開啟 MyLink 時自動縮至系統匣（Tray）的問題：手動啟動永遠保持在桌面顯示視窗，由使用者自行決定何時按右上角通知區按鈕收合。",

@@ -7,7 +7,16 @@
   "preview_urls": false,
   "send_email": [{ "name": "OWNER_MAIL" }],
   "assets": { "directory": "./dist" },
-  "durable_objects": { "bindings": [{ "name": "REGISTRY", "class_name": "Registry" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Registry"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "REGISTRY", "class_name": "Registry" },
+      { "name": "RELAY", "class_name": "RelayRoom" },
+      { "name": "ASSIST", "class_name": "AssistHub" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Registry"] },
+    { "tag": "v2", "new_sqlite_classes": ["RelayRoom", "AssistHub"] }
+  ],
   "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "4132", "simple": { "limit": 40, "period": 60 } }]
 }

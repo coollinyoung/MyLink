@@ -1,3 +1,5 @@
+import { RELAY_MAX_BYTES } from "./relay"
+
 // A desktop session binds two specific, already authenticated Windows sockets.
 // Keep only routing metadata in the hibernation attachment. No screen or input
 // data is written to the registry, nor is it broadcast to directory subscribers.
@@ -5,6 +7,13 @@ type Route = {
   id: string; peer: string; viewer: boolean; active: boolean
   until: number // Offer, legacy session or authentication deadline. Never extended.
   idleMinutes?: number
+  idleUntil?: number
+}
+type FastRoute = {
+  peer: WebSocket
+  idBytes: Uint8Array
+  maxBytes: number
+  until: number
   idleUntil?: number
 }
 export type DesktopLink = {
@@ -20,13 +29,28 @@ export type DesktopLink = {
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const key = /^[A-Za-z0-9+/]{122}==$/
+const enc = new TextEncoder()
 const state = (ws: WebSocket): DesktopLink => ws.deserializeAttachment()
 function send(ws: WebSocket, type: string, id: string, extra = {}) {
   if (ws.readyState === WebSocket.OPEN) ws.send("desk:" + JSON.stringify({ type, id, ...extra }))
 }
+function matchPrefix(raw: ArrayBuffer, expected: Uint8Array): boolean {
+  if (raw.byteLength < expected.byteLength) return false
+  const head = new Uint8Array(raw, 0, expected.byteLength)
+  for (let i = 0; i < expected.byteLength; i++) {
+    if (head[i] !== expected[i]) return false
+  }
+  return true
+}
+function randomHex32(): string {
+  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+export type RelayInit = (id: string, viewerToken: string, hostToken: string, expires: number) => Promise<boolean>
 
 export class DesktopRelay {
-  constructor(private ctx: DurableObjectState, private account?: string) {}
+  private fast = new Map<WebSocket, FastRoute>()
+  constructor(private ctx: DurableObjectState, private account?: string, private initRelay?: RelayInit) {}
 
   private sockets(id: string) {
     return this.ctx.getWebSockets("d:" + id).filter((w) => w.readyState === WebSocket.OPEN)
@@ -53,11 +77,17 @@ export class DesktopRelay {
   }
 
   stop(ws: WebSocket, reason = "ended") {
+    const cached = this.fast.get(ws)
+    if (cached) {
+      this.fast.delete(ws)
+      this.fast.delete(cached.peer)
+    }
     const link = state(ws)
     if (!link.route) return
     const id = link.route.id
     const other = this.other(link)
     if (other) {
+      this.fast.delete(other)
       const peer = state(other)
       delete peer.route
       other.serializeAttachment(peer)
@@ -77,24 +107,40 @@ export class DesktopRelay {
     else if (route.idleUntil !== undefined && route.idleUntil <= now) this.stop(ws, "idle")
   }
 
-  message(ws: WebSocket, raw: string | ArrayBuffer, now = Date.now()) {
+  async message(ws: WebSocket, raw: string | ArrayBuffer, now = Date.now()) {
+    // Hot path: forward active binary desktop frames using in-memory peer cache
+    // without JSON attachment deserialization or TextDecoder allocation.
+    if (typeof raw !== "string") {
+      const hit = this.fast.get(ws)
+      if (hit) {
+        if (hit.until <= now || (hit.idleUntil !== undefined && hit.idleUntil <= now))
+          return this.expire(ws, now)
+        if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.stop(ws)
+        if (!matchPrefix(raw, hit.idBytes)) return
+        if (hit.peer.readyState !== WebSocket.OPEN) return this.stop(ws)
+        hit.peer.send(raw)
+        return
+      }
+      this.expire(ws, now)
+      const me = state(ws)
+      if (!this.eligible(me) || me.expires <= now || ws.readyState !== WebSocket.OPEN)
+        return ws.close(4001, "desktop unavailable")
+      const route = me.route
+      if (!route?.active) return
+      const maxBytes = route.viewer ? 4096 : RELAY_MAX_BYTES
+      if (raw.byteLength < 61 || raw.byteLength > maxBytes) return this.stop(ws)
+      const idBytes = enc.encode(route.id)
+      if (!matchPrefix(raw, idBytes)) return
+      const peer = this.other(me)
+      if (!peer || !state(peer).route?.active) return this.stop(ws)
+      this.cachePair(ws, peer, route.id, route.viewer, route.until, route.idleUntil)
+      peer.send(raw)
+      return
+    }
     this.expire(ws, now)
     const me = state(ws)
     if (!this.eligible(me) || me.expires <= now || ws.readyState !== WebSocket.OPEN)
       return ws.close(4001, "desktop unavailable")
-
-    if (typeof raw !== "string") {
-      const route = me.route
-      if (!route?.active) return
-      if (raw.byteLength < 61 || raw.byteLength > (route.viewer ? 4096 : 256 * 1024))
-        return this.stop(ws)
-      // Session id + sequence + encrypted payload + authentication tag.
-      if (new TextDecoder().decode(raw.slice(0, 36)) !== route.id) return
-      const peer = this.other(me)
-      if (!peer || !state(peer).route?.active) return this.stop(ws)
-      peer.send(raw)
-      return
-    }
     if (raw.length > 512) return ws.close(1008, "invalid signal")
     let msg
     try {
@@ -121,6 +167,10 @@ export class DesktopRelay {
       route.idleUntil = peerLink.route.idleUntil = deadline
       ws.serializeAttachment(me)
       other.serializeAttachment(peerLink)
+      const f1 = this.fast.get(ws)
+      if (f1) f1.idleUntil = deadline
+      const f2 = this.fast.get(other)
+      if (f2) f2.idleUntil = deadline
       return
     }
     if (typeof msg.key !== "string" || !key.test(msg.key)) return send(ws, "unavailable", id)
@@ -163,8 +213,30 @@ export class DesktopRelay {
     viewer.route = { ...viewer.route!, ...limits }
     ws.serializeAttachment(me)
     target.serializeAttachment(viewer)
-    send(target, "ready", id, { peer: me.id, key: msg.key, idleMinutes })
-    send(ws, "ready", id, { peer: viewer.id, idleMinutes })
+    this.cachePair(ws, target, id, false, until, limits.idleUntil)
+    let viewerToken: string | undefined
+    let hostToken: string | undefined
+    if (this.initRelay) {
+      const vt = randomHex32()
+      const ht = randomHex32()
+      const relayExpiry = Math.min(until, now + 12 * 60 * 60_000)
+      try {
+        if (await this.initRelay(id, vt, ht, relayExpiry)) {
+          viewerToken = vt
+          hostToken = ht
+        }
+      } catch {
+        // Fall back seamlessly to primary /api/live relay.
+      }
+    }
+    send(target, "ready", id, { peer: me.id, key: msg.key, idleMinutes, ...(viewerToken ? { relayToken: viewerToken } : {}) })
+    send(ws, "ready", id, { peer: viewer.id, idleMinutes, ...(hostToken ? { relayToken: hostToken } : {}) })
+  }
+
+  private cachePair(ws: WebSocket, peer: WebSocket, id: string, wsIsViewer: boolean, until: number, idleUntil?: number) {
+    const idBytes = enc.encode(id)
+    this.fast.set(ws, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, until, idleUntil })
+    this.fast.set(peer, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, until, idleUntil })
   }
 }
 

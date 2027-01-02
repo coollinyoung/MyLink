@@ -340,6 +340,9 @@ internal sealed class ServiceHostEngine : IDisposable
     private ServiceConfig config = null!;
     private AssistConnection? assist;
     private bool assistOnline;
+    private string? assistColo;
+    private int assistMaxBytes = 262144;
+    private string? activeAssistCenter;
 
     private NamedPipeServerStream? uiPipe;
     private SemaphoreSlim? uiWriteLock;
@@ -453,6 +456,18 @@ internal sealed class ServiceHostEngine : IDisposable
         await PushStatusToUiAsync().ConfigureAwait(false);
     }
 
+    private Uri ResolveAssistUri()
+    {
+        lock (stateGate)
+        {
+            if (!string.IsNullOrEmpty(config?.AssistCenter) &&
+                Uri.TryCreate(config.AssistCenter, UriKind.Absolute, out var custom) &&
+                AssistConnection.ValidCenter(custom))
+                return custom;
+        }
+        return assistUri;
+    }
+
     private async Task RunAssistLoop(CancellationToken ct)
     {
         int delay = 2;
@@ -463,24 +478,37 @@ internal sealed class ServiceHostEngine : IDisposable
                 await Task.Delay(1500, ct).ConfigureAwait(false);
                 continue;
             }
+            var targetUri = ResolveAssistUri();
             using var link = new AssistConnection();
             assist = link;
             try
             {
-                var identity = AssistIdentity.FromService(config.AssistSecret, config.AssistNumber);
-                await link.Run(assistUri, identity, () =>
+                var identity = AssistIdentity.FromService(config.AssistSecret, config.AssistNumber, activeAssistCenter ?? config.AssistCenter);
+                await link.Run(targetUri, identity, () =>
                 {
                     if (ct.IsCancellationRequested || assist != link) return;
-                    if (identity.Number != null && config.AssistNumber != identity.Number)
+                    bool changed = false;
+                    lock (stateGate)
                     {
-                        lock (stateGate)
+                        if (identity.Number != null && config.AssistNumber != identity.Number)
                         {
-                            config = config with { AssistNumber = identity.Number };
+                            config = config with
+                            {
+                                AssistNumber = identity.Number,
+                                Credential = link.NumberRebound ? null : config.Credential,
+                                Failures = link.NumberRebound ? 0 : config.Failures,
+                                LockedUntil = link.NumberRebound ? 0 : config.LockedUntil
+                            };
                             store.Save(config);
+                            changed = true;
                         }
                     }
+                    activeAssistCenter = targetUri.AbsoluteUri;
+                    assistColo = link.Colo;
+                    assistMaxBytes = link.MaxBytes;
                     assistOnline = true;
                     delay = 2;
+                    if (changed) RecordEvent($"assist center rebound ({targetUri.Host})");
                     _ = EnsureCloudflareFreshAsync(true, ct);
                     _ = PushStatusToUiAsync();
                 }, msg =>
@@ -671,13 +699,17 @@ internal sealed class ServiceHostEngine : IDisposable
     {
         ServiceConfig next;
         bool secretChanged;
+        bool centerChanged;
         lock (stateGate)
         {
             secretChanged = update.AssistSecret != null && update.AssistSecret != config.AssistSecret;
+            string? nextCenter = update.ClearAssistCenter ? null : (update.AssistCenter ?? config.AssistCenter);
+            centerChanged = !string.Equals(config.AssistCenter, nextCenter, StringComparison.OrdinalIgnoreCase);
             next = config with
             {
                 AssistSecret = update.AssistSecret ?? config.AssistSecret,
                 AssistNumber = update.AssistNumber ?? config.AssistNumber,
+                AssistCenter = nextCenter,
                 Paused = update.Paused ?? config.Paused,
                 Policy = update.Policy ?? config.Policy,
                 Blocked = update.Blocked ?? config.Blocked,
@@ -690,7 +722,7 @@ internal sealed class ServiceHostEngine : IDisposable
             store.Save(next);
             cfCheckedAt = 0;
         }
-        if (secretChanged) assist?.Dispose();
+        if (secretChanged || centerChanged) assist?.Dispose();
 
         // Immediate revocation check against any active session or pending auth!
         if (activeCall is { } active)
@@ -1455,7 +1487,10 @@ internal sealed class ServiceHostEngine : IDisposable
             CloudflareTrustNote: cfTrustNote,
             SasAllowed: sasAllowed,
             ConsoleDesktop: lastConsoleDesktop,
-            LastEvent: lastEvent);
+            LastEvent: lastEvent,
+            Colo: assistColo,
+            MaxBytes: assistMaxBytes,
+            AssistCenter: activeAssistCenter ?? config.AssistCenter ?? assistUri.AbsoluteUri);
         try { await ServiceIpc.WriteJsonAsync(pipe, IpcKind.StatusUpdate, status, wl, cts.Token).ConfigureAwait(false); }
         catch { }
     }

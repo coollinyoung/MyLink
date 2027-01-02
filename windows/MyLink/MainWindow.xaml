@@ -1306,6 +1306,12 @@
                       <TextBlock Text="連線方式" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource Ink}" Margin="0,0,0,10"/>
                       <CheckBox x:Name="IdFeature" Content="ID 連線" Style="{StaticResource Switch}" Click="FeatureClick"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="透過 ID 中心連線。關閉後會暫停 ID 請求和無人值守。"/>
+                      <Border x:Name="PrivateAssistPanel" Visibility="Collapsed" Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,10,0,0">
+                        <StackPanel>
+                          <CheckBox x:Name="PrivateAssistFeature" Content="使用個人雲專屬亞太 ID 中心" Style="{StaticResource Switch}" Click="PrivateAssistClick"/>
+                          <TextBlock x:Name="PrivateAssistInfo" Style="{StaticResource Note}" FontSize="12.5" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </Border>
                       <Border Height="1" Background="{DynamicResource Hairline}" Margin="0,11,0,10"/>
                       <CheckBox x:Name="IpFeature" Content="IP 直連" Style="{StaticResource Switch}" Click="FeatureClick"/>
                       <TextBlock Style="{StaticResource Note}" FontSize="13" Margin="0,2,0,0" Text="直接連到私有 IPv4 位址，可離線使用。關閉會停止接收並清除本機的 IP 直連密碼。"/>

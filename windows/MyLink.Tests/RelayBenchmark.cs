@@ -95,7 +95,56 @@ internal static partial class Program
         Expect(relay.Level == 0 && depth is >= 3 and <= RelayVideo.MaxRequests, "Fast relay did not recover");
         for (int i = 0; i < 20; ++i) relay.Observe(550, 25000, true, 68);
         Expect(relay.Level == RelayVideo.Profiles.Length - 1, "Relay ignored slow decoder");
-        Console.WriteLine("PASS bounded encrypted relay fragments, rate adaptation and recovery");
+        // Plan C-Full (v0.2.61): 900 KiB large chunking + backwards-compatible 255 KiB assembly
+        var largeRelay = new RelayVideo();
+        byte[]? rebuiltLarge = null;
+        int largeParts = 0;
+        foreach (var part in RelayVideo.Split(large, RelayVideo.LargeChunk))
+        {
+            largeParts++;
+            Expect(rebuiltLarge == null && part.Length + 60 <= 900 * 1024, "Large relay envelope limit");
+            rebuiltLarge = largeRelay.Assemble(part, RelayVideo.LargeChunk);
+        }
+        Expect(rebuiltLarge != null && rebuiltLarge.SequenceEqual(large) && largeParts < RelayVideo.Split(large).Count(),
+            "LargeChunk split/assemble failed");
+        byte[]? rebuiltMixed = null;
+        foreach (var part in RelayVideo.Split(large, RelayVideo.Chunk))
+            rebuiltMixed = largeRelay.Assemble(part, RelayVideo.LargeChunk);
+        Expect(rebuiltMixed != null && rebuiltMixed.SequenceEqual(large), "Mixed 255 KiB -> 896 KiB assembly failed");
+        // Plan C-Full: Private APAC ID center URL validation + safe rebind on center switch
+        var privateCenter = new Uri("wss://mylink-apac.myteam.workers.dev/v1/live");
+        Expect(AssistConnection.ValidCenter(AssistConnection.Center), "Official center rejected");
+        Expect(AssistConnection.ValidCenter(privateCenter), "Private workers.dev center rejected");
+        Expect(AssistConnection.ValidCenter(new Uri("ws://127.0.0.1:8787/v1/live")), "Loopback center rejected");
+        Expect(!AssistConnection.ValidCenter(new Uri("wss://evil.example.com/v1/live")), "Untrusted host accepted");
+        Expect(!AssistConnection.ValidCenter(new Uri("wss://mylink-apac.myteam.workers.dev/api/live")), "Wrong path accepted");
+        Expect(!AssistConnection.ValidCenter(new Uri("ws://mylink-apac.myteam.workers.dev/v1/live")), "Insecure remote ws accepted");
+        var tempDir = System.IO.Directory.CreateTempSubdirectory("MyLink-Center-");
+        try
+        {
+            var id = new AssistIdentity(System.IO.Path.Combine(tempDir.FullName, "assist.dat"));
+            id.Load();
+            Expect(!id.Bind("500000001", AssistConnection.Center), "Initial bind should not report rebind");
+            id.SetAccess(AssistPassword.Create("500000001", "TestPass!2026"));
+            Expect(id.Credential != null, "Credential missing");
+            bool sameCenterRejected = false;
+            try { id.Bind("500000002", AssistConnection.Center); }
+            catch (System.IO.InvalidDataException) { sameCenterRejected = true; }
+            Expect(sameCenterRejected, "Same-center ID spoofing was not rejected");
+            Expect(id.Bind("888123456", privateCenter), "Switching to private center should report rebind");
+            Expect(id.Number == "888123456" && id.Center == privateCenter.AbsoluteUri && id.Credential == null,
+                "Center switch did not update ID/center or clear stale verifier");
+            var legacyFeature = System.Text.Json.JsonSerializer.Deserialize<FeatureState>("{\"Id\":true,\"Ip\":false}");
+            Expect(legacyFeature is { PrivateAssist: true }, "Legacy FeatureState should default PrivateAssist=true");
+            var svcStore = new ServiceStore(System.IO.Path.Combine(tempDir.FullName, "svc"),
+                System.Security.Cryptography.DataProtectionScope.CurrentUser, enforceAcl: false);
+            var cfg = new ServiceConfig("S-1-5-21-1-2-3-1000", "TEST\\User", "C:\\Program Files\\MyLink\\MyLink.exe",
+                id.Load(), id.Number, null, false, [], HostPolicy.Default, AssistCenter: privateCenter.AbsoluteUri);
+            svcStore.Save(cfg);
+            Expect(svcStore.Read()?.AssistCenter == privateCenter.AbsoluteUri, "ServiceConfig AssistCenter round-trip failed");
+        }
+        finally { try { tempDir.Delete(true); } catch { } }
+        Console.WriteLine("PASS bounded encrypted relay fragments, rate adaptation, APAC private center and recovery");
     }
 
     // Delay delivery at each end of the local Worker socket without sleeping

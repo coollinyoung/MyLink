@@ -1,16 +1,34 @@
 import { DurableObject } from "cloudflare:workers"
+import { RELAY_MAX_BYTES } from "./relay"
 
 // Separate namespace and credential from Personal. No directory/list or public
 // lookup endpoint. Only the host can grant a manual or password session.
 interface Env {
-  HUB: DurableObjectNamespace<AssistHub>
-  CONNECT_LIMIT: RateLimit
-  ASK_LIMIT: RateLimit
+  HUB?: DurableObjectNamespace<AssistHub>
+  ASSIST?: DurableObjectNamespace<AssistHub>
+  CONNECT_LIMIT?: RateLimit
+  ASK_LIMIT?: RateLimit
+  AUTH_LIMIT?: RateLimit
 }
 const code = /^[1-9][0-9]{8}$/
 const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 const publicKey = /^[a-zA-Z0-9+/]{122}==$/
 const idle = 30 * 60_000
+const enc = new TextEncoder()
+type FastAssistRoute = {
+  peer: WebSocket
+  idBytes: Uint8Array
+  maxBytes: number
+  expires: number
+}
+function matchPrefix(raw: ArrayBuffer, expected: Uint8Array): boolean {
+  if (raw.byteLength < expected.byteLength) return false
+  const head = new Uint8Array(raw, 0, expected.byteLength)
+  for (let i = 0; i < expected.byteLength; i++) {
+    if (head[i] !== expected[i]) return false
+  }
+  return true
+}
 type Route = {
   id: string
   ticket: string
@@ -52,7 +70,8 @@ export default {
       !/^Bearer [0-9A-F]{64}$/.test(bearer)
     )
       return reject(403)
-    if (!(await env.CONNECT_LIMIT.limit({ key: req.headers.get("CF-Connecting-IP") ?? "local" })).success)
+    const limiter = env.CONNECT_LIMIT ?? env.AUTH_LIMIT
+    if (limiter && !(await limiter.limit({ key: req.headers.get("CF-Connecting-IP") ?? "local" })).success)
       return reject(429)
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bearer))
     const headers = new Headers(req.headers)
@@ -61,12 +80,16 @@ export default {
       "X-Installation",
       [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(""),
     )
-    return env.HUB.getByName("school-v1").fetch(new Request(req, { headers }))
+    const colo = (req as Request & { cf?: { colo?: string } }).cf?.colo
+    if (colo) headers.set("X-MyLink-Colo", colo)
+    const ns = env.HUB ?? env.ASSIST!
+    return ns.get(ns.idFromName("school-v1"), { locationHint: "apac" }).fetch(new Request(req, { headers }))
   },
 } satisfies ExportedHandler<Env>
 
 export class AssistHub extends DurableObject<Env> {
   private sql = this.ctx.storage.sql
+  private fast = new Map<WebSocket, FastAssistRoute>()
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.sql.exec("CREATE TABLE IF NOT EXISTS devices (token TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE)")
@@ -107,8 +130,9 @@ export class AssistHub extends DurableObject<Env> {
     const [client, ws] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(ws, [number])
     const access = req.headers.get("X-MyLink-Access") === "srp1"
+    const colo = req.headers.get("X-MyLink-Colo") ?? ""
     ws.serializeAttachment({ number, connected: Date.now(), access })
-    send(ws, { type: "hello", number, access })
+    send(ws, { type: "hello", number, access, ...(colo ? { colo } : {}), maxBytes: RELAY_MAX_BYTES })
     return new Response(null, { status: 101, webSocket: client })
   }
   private find(number: string) {
@@ -131,6 +155,11 @@ export class AssistHub extends DurableObject<Env> {
       return ws
   }
   private end(ws: WebSocket, type = "ended") {
+    const cached = this.fast.get(ws)
+    if (cached) {
+      this.fast.delete(ws)
+      this.fast.delete(cached.peer)
+    }
     const me = state(ws)
     if (!me?.route) return
     const { id, active } = me.route
@@ -141,6 +170,7 @@ export class AssistHub extends DurableObject<Env> {
     delete me.route
     ws.serializeAttachment(me)
     if (peer) {
+      this.fast.delete(peer)
       const other = state(peer)
       if (active) other.draining = me.draining
       delete other.route
@@ -157,21 +187,39 @@ export class AssistHub extends DurableObject<Env> {
     this.end(ws)
     ws.close(1008, "invalid message")
   }
+  private cachePair(ws: WebSocket, peer: WebSocket, id: string, wsIsViewer: boolean, expires: number) {
+    const idBytes = enc.encode(id)
+    this.fast.set(ws, { peer, idBytes, maxBytes: wsIsViewer ? 4096 : RELAY_MAX_BYTES, expires })
+    this.fast.set(peer, { peer: ws, idBytes, maxBytes: wsIsViewer ? RELAY_MAX_BYTES : 4096, expires })
+  }
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
     if (ws.readyState !== WebSocket.OPEN) return
-    this.expire(ws)
-    const me = state(ws)
-    const r = me.route
     if (typeof raw !== "string") {
-      if (raw.byteLength < 61 || raw.byteLength > 256 * 1024) return this.invalid(ws)
+      const hit = this.fast.get(ws)
+      if (hit) {
+        if (Date.now() >= hit.expires) return this.expire(ws)
+        if (raw.byteLength < 61 || raw.byteLength > hit.maxBytes) return this.invalid(ws)
+        if (!matchPrefix(raw, hit.idBytes)) return this.invalid(ws)
+        if (hit.peer.readyState !== WebSocket.OPEN) return this.end(ws)
+        hit.peer.send(raw)
+        return
+      }
+      this.expire(ws)
+      const me = state(ws)
+      const r = me.route
+      if (raw.byteLength < 61 || raw.byteLength > RELAY_MAX_BYTES) return this.invalid(ws)
       const session = new TextDecoder().decode(raw.slice(0, 36))
       if (me.draining?.id === session && Date.now() < me.draining.until) return
       if (!r?.active || session !== r.id || (r.viewer && raw.byteLength > 4096)) return this.invalid(ws)
       const peer = this.peer(me)
       if (!peer) return this.end(ws)
+      this.cachePair(ws, peer, r.id, r.viewer, r.expires)
       peer.send(raw)
       return
     }
+    this.expire(ws)
+    const me = state(ws)
+    const r = me.route
     if (raw.length > 1024) return this.invalid(ws)
     let data
     try {
@@ -208,6 +256,10 @@ export class AssistHub extends DurableObject<Env> {
         link.route!.expires = r.expires = next
         other.serializeAttachment(link)
         ws.serializeAttachment(me)
+        const f1 = this.fast.get(ws)
+        if (f1) f1.expires = next
+        const f2 = this.fast.get(other)
+        if (f2) f2.expires = next
       }
       return
     }
@@ -247,10 +299,13 @@ export class AssistHub extends DurableObject<Env> {
         return refuse()
       me.asking = id
       ws.serializeAttachment(me)
-      const allowed = await this.env.ASK_LIMIT.limit({ key: me.number }).then(
-        (result) => result.success,
-        () => false,
-      )
+      const askLimiter = this.env.ASK_LIMIT ?? this.env.AUTH_LIMIT
+      const allowed = askLimiter
+        ? await askLimiter.limit({ key: "ask:" + me.number }).then(
+            (result) => result.success,
+            () => false,
+          )
+        : true
       // A cancel or reconnect may have run during rate limiting. Re-read both
       // endpoints before reserving either one.
       if (ws.readyState !== WebSocket.OPEN || state(ws).asking !== id) return
@@ -308,6 +363,7 @@ export class AssistHub extends DurableObject<Env> {
     r.expires = link.route!.expires = Date.now() + idle
     ws.serializeAttachment(me)
     other.serializeAttachment(link)
+    this.cachePair(ws, other, id, false, r.expires)
     send(ws, { type: ready, id, peer: r.peer, control: data.control })
     send(other, {
       type: ready,

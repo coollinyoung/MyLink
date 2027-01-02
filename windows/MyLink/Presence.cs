@@ -165,6 +165,19 @@ internal sealed partial class PersonalService
         await connection.Send(data, binary, timeout.Token);
     }
 
+    internal async Task ReportDeviceNumber(Profile profile, string number)
+    {
+        if (!SupportsDeviceNumbers || !AssistIdentity.Valid(number) ||
+            !connections.TryGetValue(profile.Connection, out var connection))
+            return;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            await connection.Send("device-id:" + number, timeout.Token);
+        }
+        catch { }
+    }
+
     private static async Task<(byte[], bool)> Receive(ClientWebSocket socket, byte[] buffer, CancellationToken ct)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -172,9 +185,10 @@ internal sealed partial class PersonalService
         var frame = await socket.ReceiveAsync(buffer.AsMemory(), deadline.Token);
         if (frame.MessageType == WebSocketMessageType.Close && (int?)socket.CloseStatus == 4001)
             throw new ClientError("已登出或裝置已移除，請重新登入或配對。", 401);
-        if (frame.MessageType == WebSocketMessageType.Close || frame.Count > 256 * 1024)
-            throw new WebSocketException();
         bool binary = frame.MessageType == WebSocketMessageType.Binary;
+        int max = binary ? 1024 * 1024 : 256 * 1024;
+        if (frame.MessageType == WebSocketMessageType.Close || frame.Count > max)
+            throw new WebSocketException();
         if (frame.EndOfMessage)
             return (buffer.AsSpan(0, frame.Count).ToArray(), binary);
         using var data = new MemoryStream(Math.Max(frame.Count * 2, 128 * 1024));
@@ -184,10 +198,151 @@ internal sealed partial class PersonalService
             frame = await socket.ReceiveAsync(buffer.AsMemory(), deadline.Token);
             if (frame.MessageType == WebSocketMessageType.Close && (int?)socket.CloseStatus == 4001)
                 throw new ClientError("已登出或裝置已移除，請重新登入或配對。", 401);
-            if (frame.MessageType == WebSocketMessageType.Close || data.Length + frame.Count > 256 * 1024)
+            binary = frame.MessageType == WebSocketMessageType.Binary;
+            max = binary ? 1024 * 1024 : 256 * 1024;
+            if (frame.MessageType == WebSocketMessageType.Close || data.Length + frame.Count > max)
                 throw new WebSocketException();
             data.Write(buffer, 0, frame.Count);
-            if (frame.EndOfMessage) return (data.ToArray(), frame.MessageType == WebSocketMessageType.Binary);
+            if (frame.EndOfMessage) return (data.ToArray(), binary);
+        }
+    }
+
+    internal sealed class DedicatedRelay : IDisposable
+    {
+        private readonly ClientWebSocket socket;
+        private readonly SemaphoreSlim writes = new(1);
+        private readonly CancellationTokenSource lifetime = new();
+        private readonly byte[] receiveBuffer = new byte[64 * 1024];
+        private bool disposed;
+
+        internal DedicatedRelay(ClientWebSocket socket) => this.socket = socket;
+        public bool Connected => !disposed && socket.State == WebSocketState.Open;
+
+        internal async Task Send(byte[] packet)
+        {
+            if (disposed) throw new WebSocketException();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            await writes.WaitAsync(timeout.Token).ConfigureAwait(false);
+            try
+            {
+                await socket.SendAsync(packet.AsMemory(), WebSocketMessageType.Binary, true, timeout.Token)
+                    .ConfigureAwait(false);
+            }
+            finally { writes.Release(); }
+        }
+
+        internal void StartReading(Action<byte[]> onBinary, Action onClosed)
+        {
+            _ = RunLoops(onBinary, onClosed);
+        }
+
+        private async Task RunLoops(Action<byte[]> onBinary, Action onClosed)
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(25));
+            var ping = PingLoop(timer, lifetime.Token);
+            try
+            {
+                while (!lifetime.IsCancellationRequested && Connected)
+                {
+                    var (data, binary) = await ReceiveRelayPacket(lifetime.Token).ConfigureAwait(false);
+                    if (lifetime.IsCancellationRequested || disposed) return;
+                    if (binary) onBinary(data);
+                }
+            }
+            catch { }
+            finally
+            {
+                timer.Dispose();
+                try { await ping.ConfigureAwait(false); } catch { }
+                if (!disposed) onClosed();
+            }
+        }
+
+        private async Task PingLoop(PeriodicTimer timer, CancellationToken ct)
+        {
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(4));
+                    await writes.WaitAsync(timeout.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await socket.SendAsync("ping"u8.ToArray().AsMemory(), WebSocketMessageType.Text, true, timeout.Token)
+                            .ConfigureAwait(false);
+                    }
+                    finally { writes.Release(); }
+                }
+            }
+            catch { if (!disposed) socket.Abort(); }
+        }
+
+        private async Task<(byte[] Bytes, bool Binary)> ReceiveRelayPacket(CancellationToken ct)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(45));
+            var part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), deadline.Token).ConfigureAwait(false);
+            bool binary = part.MessageType == WebSocketMessageType.Binary;
+            int max = binary ? 1024 * 1024 : 1024;
+            if (part.MessageType == WebSocketMessageType.Close || part.Count > max)
+                throw new WebSocketException();
+            if (part.EndOfMessage)
+                return (receiveBuffer.AsSpan(0, part.Count).ToArray(), binary);
+            using var data = new MemoryStream(Math.Max(part.Count * 2, 128 * 1024));
+            data.Write(receiveBuffer, 0, part.Count);
+            while (true)
+            {
+                part = await socket.ReceiveAsync(receiveBuffer.AsMemory(), deadline.Token).ConfigureAwait(false);
+                binary = part.MessageType == WebSocketMessageType.Binary;
+                max = binary ? 1024 * 1024 : 1024;
+                if (part.MessageType == WebSocketMessageType.Close || data.Length + part.Count > max)
+                    throw new WebSocketException();
+                data.Write(receiveBuffer, 0, part.Count);
+                if (part.EndOfMessage) return (data.ToArray(), binary);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            lifetime.Cancel();
+            socket.Abort();
+            socket.Dispose();
+            lifetime.Dispose();
+        }
+    }
+
+    internal async Task<DedicatedRelay> OpenRelay(Guid sessionId, bool viewer, string token, CancellationToken ct)
+    {
+        var socket = new ClientWebSocket();
+        try
+        {
+            socket.Options.SetBuffer(64 * 1024, 64 * 1024);
+            socket.Options.KeepAliveInterval = Timeout.InfiniteTimeSpan;
+            socket.Options.SetRequestHeader("Origin", Address);
+            socket.Options.SetRequestHeader("X-MyLink-Relay", token);
+            var uri = new UriBuilder(origin)
+            {
+                Scheme = origin.Scheme == "https" ? "wss" : "ws",
+                Path = "/api/relay",
+                Query = $"id={sessionId:D}&role={(viewer ? "v" : "h")}"
+            }.Uri;
+            await socket.ConnectAsync(uri, WebSocketTransport, ct).ConfigureAwait(false);
+            var buf = new byte[64];
+            var msg = await socket.ReceiveAsync(buf.AsMemory(), ct).ConfigureAwait(false);
+            if (msg.MessageType != WebSocketMessageType.Text || !msg.EndOfMessage ||
+                !buf.AsSpan(0, msg.Count).SequenceEqual("ready"u8))
+                throw new WebSocketException();
+            return new DedicatedRelay(socket);
+        }
+        catch
+        {
+            socket.Abort();
+            socket.Dispose();
+            throw;
         }
     }
 

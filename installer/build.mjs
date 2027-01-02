@@ -125,6 +125,8 @@ for (const file of [
   "public/mark.svg",
   "worker/index.ts",
   "worker/desktop.ts",
+  "worker/relay.ts",
+  "worker/assist.ts",
   "worker/mail.ts",
   "worker/invites.ts",
   "shared/model.ts",

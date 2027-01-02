@@ -33,7 +33,7 @@ internal sealed record IpReceiver(byte[] Certificate, AccessVerifier Credential,
 }
 
 internal sealed record FeatureState(bool Id = true, bool Ip = false, IpReceiver? Receiver = null,
-    int Failures = 0, long Until = 0, byte[]? InactiveCertificate = null)
+    int Failures = 0, long Until = 0, byte[]? InactiveCertificate = null, bool PrivateAssist = true)
 {
     internal bool Locked => Until > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 }

@@ -1,14 +1,20 @@
 import { DurableObject } from "cloudflare:workers"
 import { DesktopRelay, upgradeDesktopSessions, type DesktopLink } from "./desktop"
+import { RelayRoom, RELAY_MAX_BYTES } from "./relay"
+import { AssistHub } from "./assist"
 import type { Session, Device } from "../shared/model"
 import { Invitations, InviteError } from "./invites"
 import { MailError, MailLogin, mailEnabled, type MailEnv } from "./mail"
+
+export { RelayRoom, AssistHub }
 
 // Optional, deployment-time only. No names or login credentials are embedded.
 declare const MYLINK_APPROVED_DEVICES: string | undefined
 
 interface Env extends MailEnv {
   REGISTRY: DurableObjectNamespace<Registry>
+  RELAY?: DurableObjectNamespace<RelayRoom>
+  ASSIST?: DurableObjectNamespace<AssistHub>
   AUTH_LIMIT: RateLimit
   LOCAL_DEMO?: string
   REGISTRATION_KEY?: string
@@ -102,9 +108,60 @@ async function input(request: Request): Promise<Input> {
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url)
+    const isLocal = local(env, url)
+    const colo = (request as Request & { cf?: { colo?: string } }).cf?.colo ?? ""
+
+    // Built-in private APAC ID Center (/v1/live & /v1/health) hosted on the same personal Worker.
+    if (url.pathname === "/v1/health" && request.method === "GET") {
+      return json({ service: "MyLink Assist", protocol: 1, colo, maxBytes: RELAY_MAX_BYTES })
+    }
+    if (url.pathname === "/v1/live") {
+      if (url.protocol !== "https:" && !isLocal && url.hostname !== "127.0.0.1")
+        return new Response(null, { status: 403 })
+      if (request.method !== "GET" || url.search) return new Response(null, { status: 400 })
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+        return new Response(null, { status: 404 })
+      const bearer = request.headers.get("Authorization")
+      if (
+        request.headers.has("Origin") ||
+        request.headers.has("Cookie") ||
+        !bearer ||
+        !/^Bearer [0-9A-F]{64}$/.test(bearer)
+      )
+        return new Response(null, { status: 403 })
+      if (!(await env.AUTH_LIMIT.limit({ key: "assist:" + (request.headers.get("CF-Connecting-IP") ?? "local") })).success)
+        return new Response(null, { status: 429 })
+      if (!env.ASSIST) return new Response(null, { status: 404 })
+      const hash = await crypto.subtle.digest("SHA-256", enc.encode(bearer))
+      const headers = new Headers(request.headers)
+      headers.delete("Authorization")
+      headers.set(
+        "X-Installation",
+        [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      )
+      if (colo) headers.set("X-MyLink-Colo", colo)
+      return env.ASSIST.get(env.ASSIST.idFromName("assist-apac-v1"), { locationHint: "apac" }).fetch(
+        new Request(request, { headers }),
+      )
+    }
+
+    // Dedicated per-session APAC binary relay WebSocket (/api/relay?id=<uuid>&role=v|h)
+    if (url.pathname === "/api/relay") {
+      if (url.protocol !== "https:" && !isLocal && url.hostname !== "127.0.0.1")
+        return fail("請改用 HTTPS。", 403)
+      if (request.method !== "GET") return fail("方法不符。", 405)
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+        return fail("需要 WebSocket 連線。", 426)
+      const sessionId = url.searchParams.get("id") ?? ""
+      const role = url.searchParams.get("role") ?? ""
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId) ||
+          (role !== "v" && role !== "h") || !env.RELAY)
+        return fail("無效的中繼參數。", 400)
+      return env.RELAY.get(env.RELAY.idFromName("r:" + sessionId), { locationHint: "apac" }).fetch(request)
+    }
+
     const route = url.pathname.slice(5)
     if (!url.pathname.startsWith("/api/")) return fail("找不到頁面。", 404)
-    const isLocal = local(env, url)
     if (url.protocol !== "https:" && !isLocal && url.hostname !== "127.0.0.1")
       return fail("請改用 HTTPS。", 403)
     const read = ["config", "me", "live", "speed"].includes(route)
@@ -130,14 +187,27 @@ export default {
       if (!(await env.AUTH_LIMIT.limit({ key: bucket })).success)
         return fail("嘗試次數過多，請稍後再試。", 429)
     }
-    // One serialized directory for a single-school pilot. Scope every query by workspace.
-    return env.REGISTRY.getByName("pilot").fetch(request)
+    const headers = new Headers(request.headers)
+    if (colo) headers.set("X-MyLink-Colo", colo)
+    // Dedicated Asia-Pacific Durable Object for low-latency regional directory and signaling.
+    return env.REGISTRY.get(env.REGISTRY.idFromName("personal-apac-v2"), { locationHint: "apac" }).fetch(
+      new Request(request, { headers }),
+    )
   },
 } satisfies ExportedHandler<Env>
 
 export class Registry extends DurableObject<Env> {
   private sql = this.ctx.storage.sql
-  private desktops = new DesktopRelay(this.ctx, this.env.LOGIN_EMAIL_HASH)
+  private desktops = new DesktopRelay(this.ctx, this.env.LOGIN_EMAIL_HASH, async (id, viewerToken, hostToken, expires) => {
+    if (!this.env.RELAY) return false
+    const stub = this.env.RELAY.get(this.env.RELAY.idFromName("r:" + id), { locationHint: "apac" })
+    const res = await stub.fetch("https://relay/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, viewerToken, hostToken, expires }),
+    })
+    return res.ok
+  })
   private nameListeners = new Map<string, Set<() => void>>()
   private mail = new MailLogin(this.sql, this.env)
   private invites = new Invitations(this.ctx.storage, (id) =>
@@ -194,6 +264,10 @@ export class Registry extends DurableObject<Env> {
           desktopIdle: 1,
           deviceControl: 1,
           deviceNumbers: 1,
+          relay: this.env.RELAY ? 1 : 0,
+          relayMaxBytes: RELAY_MAX_BYTES,
+          privateAssist: this.env.ASSIST ? 1 : 0,
+          colo: request.headers.get("X-MyLink-Colo") ?? "",
           instance: this.env.PERSONAL_INSTANCE,
           local: false,
           signedIn: Boolean(cookie(request, "session")),

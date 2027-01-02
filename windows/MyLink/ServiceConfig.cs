@@ -40,7 +40,8 @@ internal sealed record ServiceConfig(
     HostPolicy Policy,
     int Failures = 0,
     long LockedUntil = 0,
-    CloudflareTrustConfig? Cloudflare = null)
+    CloudflareTrustConfig? Cloudflare = null,
+    string? AssistCenter = null)
 {
     internal bool Locked => LockedUntil > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     internal bool HasCredential => Credential != null;
@@ -222,6 +223,9 @@ internal sealed class ServiceStore(string directory, DataProtectionScope scope =
                 throw new InvalidDataException("Invalid Cloudflare config");
             Profile.Parse(cf.Address);
         }
+        if (config.AssistCenter != null &&
+            (!Uri.TryCreate(config.AssistCenter, UriKind.Absolute, out var centerUri) || !AssistConnection.ValidCenter(centerUri)))
+            throw new InvalidDataException("Invalid Assist center");
     }
 
     internal static void EnsureSecureDirectory(string path, bool enforceAcl)

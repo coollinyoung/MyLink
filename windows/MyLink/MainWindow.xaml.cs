@@ -197,7 +197,10 @@ public partial class MainWindow : Window
         Status.Text = text;
         Dot.Fill = connected ? Brushes.SeaGreen : Brushes.SlateGray;
         synced = connected;
-        StatusPill.ToolTip = connected ? "管理服務已連線" : "管理服務 · " + text;
+        string? colo = connected ? service?.Colo : null;
+        StatusPill.ToolTip = connected
+            ? (string.IsNullOrWhiteSpace(colo) ? "管理服務已連線" : $"管理服務已連線 · 邊緣節點 {colo}")
+            : "管理服務 · " + text;
         if (!connected && call is { Quick:false, Ip:null }) EndDesktop(false, outcome: LostLink);
     }
 
@@ -488,6 +491,7 @@ public partial class MainWindow : Window
         RenderRows(state.Devices);
         live = new CancellationTokenSource();
         _ = Observe(target, live.Token);
+        ReconcileAssistCenter();
         SyncServiceConfig();
     }
 
@@ -609,7 +613,11 @@ public partial class MainWindow : Window
             var current = target!;
             try { await service.Logout(current); }
             catch (ClientError ex) when (ex.Status == 401) { }
-            if (target == current) Expired("已登出本機。");
+            if (target == current)
+            {
+                Expired("已登出本機。");
+                ReconcileAssistCenter(explicitChange: true);
+            }
         });
     }
 
@@ -623,6 +631,7 @@ public partial class MainWindow : Window
             corrupt = false;
             verifiedAddress = null;
             Welcome();
+            ReconcileAssistCenter(explicitChange: true);
         }
         catch (Exception ex) { Notice(Explain(ex), true); }
     }
